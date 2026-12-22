@@ -45,6 +45,10 @@ def validate_message(message: dict) -> tuple[bool, str]:
     if not isinstance(message, dict):
         return False, "Message must be a JSON object."
     for key in ("type", "request_id", "timestamp"):
-        if not str(message.get(key, "")).strip():
-            return False, f"Missing required field: {key}"
+        value = message.get(key)
+        if not isinstance(value, str) or not value.strip():
+            return False, f"Missing or invalid required field: {key}"
+    payload = message.get("payload", {})
+    if payload is not None and not isinstance(payload, dict):
+        return False, "Payload must be a JSON object."
     return True, ""

@@ -65,12 +65,17 @@ class DeviceRecord:
             "capabilities": list(self.capabilities),
             "permissions": list(self.permissions),
             "paired_at": self.paired_at,
-            "secret_hash": self.secret_hash,
             "revoked": self.revoked,
             "connection_id": self.connection_id,
-            "identity_fingerprint": self.identity_fingerprint,
             "metadata": dict(self.metadata),
         }
+
+    def to_storage_dict(self) -> dict[str, Any]:
+        """Full record for the on-disk registry only; never send to clients."""
+        data = self.to_dict()
+        data["secret_hash"] = self.secret_hash
+        data["identity_fingerprint"] = self.identity_fingerprint
+        return data
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "DeviceRecord":

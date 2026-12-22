@@ -74,7 +74,22 @@ class CommandRouter:
         }
         message = build_message(ProtocolTypes.EXECUTE, payload, request_id=request_id)
         future = await self.hub.set_pending(device.device_id, request_id)
-        await self.hub.send_to_device(device.device_id, message)
+        try:
+            sent = await self.hub.send_to_device(device.device_id, message)
+        except Exception:
+            sent = False
+        if not sent:
+            await self.hub.discard_pending(device.device_id, request_id)
+            if not future.done():
+                future.cancel()
+            return {
+                "success": False,
+                "device": device.device_id,
+                "action": action,
+                "request_id": request_id,
+                "error": f"Your {device.name} is currently offline.",
+                "error_code": "DEVICE_OFFLINE",
+            }
         try:
             result = await asyncio.wait_for(future, timeout=timeout)
         except asyncio.TimeoutError:
@@ -95,6 +110,8 @@ class CommandRouter:
                 "error": str(exc),
                 "error_code": "ROUTER_ERROR",
             }
+        finally:
+            await self.hub.discard_pending(device.device_id, request_id)
         if isinstance(result, dict):
             result.setdefault("success", True)
             result.setdefault("device", device.device_id)
