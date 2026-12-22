@@ -1,13 +1,13 @@
 import asyncio
 from pathlib import Path
 
-from helios-ai_connect.gateway.command_router import CommandRouter
-from helios-ai_connect.gateway.device_manager import DeviceManager
-from helios-ai_connect.gateway.capability_manager import CapabilityManager
-from helios-ai_connect.gateway.models import DeviceRecord
-from helios-ai_connect.gateway.pairing import PairingManager
-from helios-ai_connect.gateway.protocol import ProtocolTypes, build_message, validate_message
-from helios-ai_connect.gateway.websocket import ConnectionHub
+from helios_ai_connect.gateway.command_router import CommandRouter
+from helios_ai_connect.gateway.device_manager import DeviceManager
+from helios_ai_connect.gateway.capability_manager import CapabilityManager
+from helios_ai_connect.gateway.models import DeviceRecord
+from helios_ai_connect.gateway.pairing import PairingManager
+from helios_ai_connect.gateway.protocol import ProtocolTypes, build_message, validate_message
+from helios_ai_connect.gateway.websocket import ConnectionHub
 
 
 def test_protocol_message_has_required_fields():

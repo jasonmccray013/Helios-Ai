@@ -252,13 +252,13 @@ class GlobeWindow(QWidget):
         self._is_page_loaded = ok
         if ok and self._web_view:
             if not self.isVisible():
-                self._web_view.page().runJavaScript("if (window.Helios-AiGlobe && window.Helios-AiGlobe.pause) window.Helios-AiGlobe.pause();")
+                self._web_view.page().runJavaScript("if (window.HeliosAiGlobe && window.HeliosAiGlobe.pause) window.HeliosAiGlobe.pause();")
             else:
-                self._web_view.page().runJavaScript("if (window.Helios-AiGlobe && window.Helios-AiGlobe.resume) window.Helios-AiGlobe.resume();")
+                self._web_view.page().runJavaScript("if (window.HeliosAiGlobe && window.HeliosAiGlobe.resume) window.HeliosAiGlobe.resume();")
         if getattr(self, "_pending_mode", None) and self._web_view:
             pm = self._pending_mode
             self._pending_mode = None
-            self._web_view.page().runJavaScript(f"if (window.Helios-AiGlobe && window.Helios-AiGlobe.switchMode) window.Helios-AiGlobe.switchMode('{pm}');")
+            self._web_view.page().runJavaScript(f"if (window.HeliosAiGlobe && window.HeliosAiGlobe.switchMode) window.HeliosAiGlobe.switchMode('{pm}');")
         if self._pending_route:
             d = self._pending_route
             self._pending_route = None
@@ -416,7 +416,7 @@ class GlobeWindow(QWidget):
             if bg and hasattr(bg, "pause_rendering"):
                 bg.pause_rendering()
         if self._web_view and getattr(self, "_is_page_loaded", False):
-            self._web_view.page().runJavaScript("if (window.Helios-AiGlobe && window.Helios-AiGlobe.resume) window.Helios-AiGlobe.resume();")
+            self._web_view.page().runJavaScript("if (window.HeliosAiGlobe && window.HeliosAiGlobe.resume) window.HeliosAiGlobe.resume();")
 
     def hideEvent(self, event):
         super().hideEvent(event)
@@ -426,7 +426,7 @@ class GlobeWindow(QWidget):
             if bg and hasattr(bg, "resume_rendering"):
                 bg.resume_rendering()
         if self._web_view and getattr(self, "_is_page_loaded", False):
-            self._web_view.page().runJavaScript("if (window.Helios-AiGlobe && window.Helios-AiGlobe.pause) window.Helios-AiGlobe.pause();")
+            self._web_view.page().runJavaScript("if (window.HeliosAiGlobe && window.HeliosAiGlobe.pause) window.HeliosAiGlobe.pause();")
 
     def _handle_cmd(self, payload: dict):
         """Processes cross-thread requests safely on the main GUI thread."""
@@ -459,11 +459,11 @@ class GlobeWindow(QWidget):
         self.show()
         self.raise_()
         if self._web_view and self._is_page_loaded:
-            self._web_view.page().runJavaScript("if (window.Helios-AiGlobe && window.Helios-AiGlobe.resume) window.Helios-AiGlobe.resume();")
-            carto_fix = 'if (window.Helios-AiGlobe && window.Helios-AiGlobe.updateCartoKey) { window.Helios-AiGlobe.updateCartoKey("cb1_3xgr_1_35c1dc6a9a9b23cb25386cb6"); }'
+            self._web_view.page().runJavaScript("if (window.HeliosAiGlobe && window.HeliosAiGlobe.resume) window.HeliosAiGlobe.resume();")
+            carto_fix = 'if (window.HeliosAiGlobe && window.HeliosAiGlobe.updateCartoKey) { window.HeliosAiGlobe.updateCartoKey("cb1_3xgr_1_35c1dc6a9a9b23cb25386cb6"); }'
             self._web_view.page().runJavaScript(carto_fix)
             if mode:
-                self._web_view.page().runJavaScript(f"if (window.Helios-AiGlobe && window.Helios-AiGlobe.switchMode) window.Helios-AiGlobe.switchMode('{mode}');")
+                self._web_view.page().runJavaScript(f"if (window.HeliosAiGlobe && window.HeliosAiGlobe.switchMode) window.HeliosAiGlobe.switchMode('{mode}');")
         elif mode:
             self._pending_mode = mode
         if focus_location:
@@ -475,7 +475,7 @@ class GlobeWindow(QWidget):
             self._pending_route = data
             return
         if self._web_view and data:
-            js_call = f"if (window.Helios-AiGlobe) window.Helios-AiGlobe.showRoute({json.dumps(data)});"
+            js_call = f"if (window.HeliosAiGlobe) window.HeliosAiGlobe.showRoute({json.dumps(data)});"
             self._web_view.page().runJavaScript(js_call)
 
     def _do_show_location(self, data: dict):
@@ -484,7 +484,7 @@ class GlobeWindow(QWidget):
             self._pending_location = data
             return
         if self._web_view and data:
-            js_call = f"if (window.Helios-AiGlobe) window.Helios-AiGlobe.showLocation({json.dumps(data)});"
+            js_call = f"if (window.HeliosAiGlobe) window.HeliosAiGlobe.showLocation({json.dumps(data)});"
             self._web_view.page().runJavaScript(js_call)
 
     def _do_fly_to(self, lat: float, lon: float):
@@ -493,7 +493,7 @@ class GlobeWindow(QWidget):
             self._pending_flyto = {"lat": lat, "lon": lon}
             return
         if self._web_view:
-            js_call = f"if (window.Helios-AiGlobe) window.Helios-AiGlobe.flyTo({lat}, {lon}, 160);"
+            js_call = f"if (window.HeliosAiGlobe) window.HeliosAiGlobe.flyTo({lat}, {lon}, 160);"
             self._web_view.page().runJavaScript(js_call)
 
     def _do_flights(self, flights: list):
@@ -502,7 +502,7 @@ class GlobeWindow(QWidget):
             self._pending_flights = flights
             return
         if self._web_view:
-            js_call = f"if (window.Helios-AiGlobe) window.Helios-AiGlobe.setFlights({json.dumps(flights)});"
+            js_call = f"if (window.HeliosAiGlobe) window.HeliosAiGlobe.setFlights({json.dumps(flights)});"
             self._web_view.page().runJavaScript(js_call)
 
     def _do_driving_route(self, data: dict):
@@ -511,7 +511,7 @@ class GlobeWindow(QWidget):
             self._pending_driving_route = data
             return
         if self._web_view and data:
-            js_call = f"if (window.Helios-AiGlobe) window.Helios-AiGlobe.showDrivingRoute({json.dumps(data)});"
+            js_call = f"if (window.HeliosAiGlobe) window.HeliosAiGlobe.showDrivingRoute({json.dumps(data)});"
             self._web_view.page().runJavaScript(js_call)
 
     def _do_iss(self, data: dict):
@@ -520,7 +520,7 @@ class GlobeWindow(QWidget):
             self._pending_iss = data
             return
         if self._web_view and data:
-            js_call = f"if (window.Helios-AiGlobe) window.Helios-AiGlobe.setIssData({json.dumps(data)});"
+            js_call = f"if (window.HeliosAiGlobe) window.HeliosAiGlobe.setIssData({json.dumps(data)});"
             self._web_view.page().runJavaScript(js_call)
 
     def _do_earthquakes(self, data: list):
@@ -529,7 +529,7 @@ class GlobeWindow(QWidget):
             self._pending_earthquakes = data
             return
         if self._web_view and data:
-            js_call = f"if (window.Helios-AiGlobe) window.Helios-AiGlobe.setEarthquakes({json.dumps(data)});"
+            js_call = f"if (window.HeliosAiGlobe) window.HeliosAiGlobe.setEarthquakes({json.dumps(data)});"
             self._web_view.page().runJavaScript(js_call)
 
     def _do_nearby(self, data: dict):
@@ -538,7 +538,7 @@ class GlobeWindow(QWidget):
             self._pending_nearby = data
             return
         if self._web_view and data:
-            js_call = f"if (window.Helios-AiGlobe) window.Helios-AiGlobe.setNearbyPlaces({json.dumps(data)});"
+            js_call = f"if (window.HeliosAiGlobe) window.HeliosAiGlobe.setNearbyPlaces({json.dumps(data)});"
             self._web_view.page().runJavaScript(js_call)
 
     def _do_weather_radar(self, data: dict):
@@ -547,7 +547,7 @@ class GlobeWindow(QWidget):
             self._pending_radar = data
             return
         if self._web_view and data:
-            js_call = f"if (window.Helios-AiGlobe) window.Helios-AiGlobe.toggleWeatherRadar({json.dumps(data)});"
+            js_call = f"if (window.HeliosAiGlobe) window.HeliosAiGlobe.toggleWeatherRadar({json.dumps(data)});"
             self._web_view.page().runJavaScript(js_call)
 
     def open_globe(self, focus_location: Optional[str] = None, mode: Optional[str] = None):
@@ -771,7 +771,7 @@ class GlobeWindow(QWidget):
 
         def _do_query():
             if self._web_view:
-                self._web_view.page().runJavaScript("if (window.Helios-AiGlobe) window.Helios-AiGlobe.getCurrentView();", _js_cb)
+                self._web_view.page().runJavaScript("if (window.HeliosAiGlobe) window.HeliosAiGlobe.getCurrentView();", _js_cb)
 
         if threading.current_thread() is threading.main_thread():
             _do_query()

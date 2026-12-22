@@ -7,22 +7,22 @@ from dataclasses import field
 from pathlib import Path
 from typing import Any
 
-from .gateway.server import Helios-AiGateway, Helios-AiGatewayConfig
+from .gateway.server import HeliosAiGateway, HeliosAiGatewayConfig
 
 
 @dataclass(slots=True)
-class Helios-AiConnectService:
+class HeliosAiConnectService:
     """Small runtime wrapper around the gateway server."""
 
     base_dir: Path
-    config: Helios-AiGatewayConfig | None = None
-    gateway: Helios-AiGateway = field(init=False)
+    config: HeliosAiGatewayConfig | None = None
+    gateway: HeliosAiGateway = field(init=False)
     _thread: threading.Thread | None = field(init=False, default=None)
     _started: bool = field(init=False, default=False)
 
     def __post_init__(self) -> None:
         self.base_dir = Path(self.base_dir)
-        self.gateway = Helios-AiGateway(self.base_dir, self.config)
+        self.gateway = HeliosAiGateway(self.base_dir, self.config)
 
     @property
     def app(self):
@@ -116,11 +116,11 @@ class Helios-AiConnectService:
         return await self.gateway.approve_pending_request(pending_id)
 
 
-_SERVICE: Helios-AiConnectService | None = None
+_SERVICE: HeliosAiConnectService | None = None
 
 
-def get_service(base_dir: str | Path) -> Helios-AiConnectService:
+def get_service(base_dir: str | Path) -> HeliosAiConnectService:
     global _SERVICE
     if _SERVICE is None:
-        _SERVICE = Helios-AiConnectService(Path(base_dir))
+        _SERVICE = HeliosAiConnectService(Path(base_dir))
     return _SERVICE

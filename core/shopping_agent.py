@@ -636,7 +636,7 @@ class ShoppingAgent:
 
         if mode == "phone":
             try:
-                from actions.helios-ai_connect import connect_execute
+                from actions.helios_ai_connect import connect_execute
                 res = connect_execute(parameters={"action": "open_url", "url": item_url})
                 data = json.loads(res)
                 return {

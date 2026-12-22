@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from actions.helios-ai_dev_agent import run_dev_agent
+from actions.helios_ai_dev_agent import run_dev_agent
 from actions.dev_agent import dev_agent
 
 

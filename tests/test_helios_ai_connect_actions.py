@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from actions import helios-ai_connect as bc
+from actions import helios_ai_connect as bc
 
 
 class FakeService:

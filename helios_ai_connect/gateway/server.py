@@ -32,7 +32,7 @@ def _default_registry_path(base_dir: Path) -> Path:
 
 
 @dataclass(slots=True)
-class Helios-AiGatewayConfig:
+class HeliosAiGatewayConfig:
     host: str = "0.0.0.0"
     port: int = 8765
     enabled: bool = True
@@ -44,7 +44,7 @@ class Helios-AiGatewayConfig:
     registry_path: Path | None = None
 
     @classmethod
-    def load(cls, base_dir: Path, override: dict[str, Any] | None = None) -> "Helios-AiGatewayConfig":
+    def load(cls, base_dir: Path, override: dict[str, Any] | None = None) -> "HeliosAiGatewayConfig":
         base_dir = Path(base_dir)
         data: dict[str, Any] = {
             "host": "0.0.0.0",
@@ -93,10 +93,10 @@ class Helios-AiGatewayConfig:
         self.config_path.write_text(json.dumps(self.to_dict(), indent=2), encoding="utf-8")
 
 
-class Helios-AiGateway:
-    def __init__(self, base_dir: Path, config: Helios-AiGatewayConfig | None = None):
+class HeliosAiGateway:
+    def __init__(self, base_dir: Path, config: HeliosAiGatewayConfig | None = None):
         self.base_dir = Path(base_dir)
-        self.config = config or Helios-AiGatewayConfig.load(self.base_dir)
+        self.config = config or HeliosAiGatewayConfig.load(self.base_dir)
         self.device_manager = DeviceManager(self.config.registry_path or _default_registry_path(self.base_dir))
         self.capability_manager = CapabilityManager()
         self.hub = ConnectionHub()

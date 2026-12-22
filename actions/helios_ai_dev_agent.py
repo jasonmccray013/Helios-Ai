@@ -212,7 +212,7 @@ class NativeTools:
 # CLAUDE-CODE LEAKED SYSTEM PROMPT (REBRANDED FOR HELIOS-AI DEV)
 # ==============================================================================
 
-HELIOS-AI_DEV_SYSTEM_PROMPT = """You are Helios-Ai Dev, the expert software engineering autonomous agent built natively into Helios-Ai.
+HELIOS_AI_DEV_SYSTEM_PROMPT = """You are Helios-Ai Dev, the expert software engineering autonomous agent built natively into Helios-Ai.
 You operate on the local user machine inside the user's project workspace.
 You have native access to developer tools to inspect codebases, execute terminal commands, edit existing files, write new code, and verify project functionality.
 
@@ -259,7 +259,7 @@ When your work is fully done and verified, provide your final response to the us
 # AUTONOMOUS HERMES-STYLE AGENT LOOP
 # ==============================================================================
 
-class Helios-AiDevAgent:
+class HeliosAiDevAgent:
     def __init__(self, workspace_dir: str | Path, speak: Optional[Callable[[str], None]] = None):
         self.workspace_dir = Path(workspace_dir).resolve()
         self.speak = speak
@@ -325,7 +325,7 @@ class Helios-AiDevAgent:
 
                 client = genai.Client(api_key=gemini_key)
 
-                system_instruction = HELIOS-AI_DEV_SYSTEM_PROMPT
+                system_instruction = HELIOS_AI_DEV_SYSTEM_PROMPT
                 contents = []
                 for msg in self.history:
                     if msg["role"] == "system":
@@ -390,7 +390,7 @@ class Helios-AiDevAgent:
             f"- OS: {sys.platform} ({os.name})\n"
         )
         self.history = [
-            {"role": "system", "content": HELIOS-AI_DEV_SYSTEM_PROMPT + system_info},
+            {"role": "system", "content": HELIOS_AI_DEV_SYSTEM_PROMPT + system_info},
             {"role": "user", "content": user_instruction}
         ]
 
@@ -436,5 +436,5 @@ def run_dev_agent(parameters: dict[str, Any], speak: Optional[Callable[[str], No
     description = str(params.get("description") or params.get("brief") or "").strip()
     workspace = str(params.get("workspace_path") or params.get("output_dir") or Path.home() / "Desktop" / "Helios-AiProjects").strip()
     
-    agent = Helios-AiDevAgent(workspace_dir=workspace, speak=speak)
+    agent = HeliosAiDevAgent(workspace_dir=workspace, speak=speak)
     return agent.run(description)
