@@ -660,7 +660,7 @@ def test_action_and_feature_connect_all_integration():
 
 def test_mobile_companion_portal():
     """Verifies that the zero-install mobile companion portal HTML is generated with correct endpoints."""
-    from helios-ai_connect.gateway.mobile_portal import get_mobile_portal_html
+    from helios_ai_connect.gateway.mobile_portal import get_mobile_portal_html
     html = get_mobile_portal_html(host_ip="192.168.0.112", port=8765)
     assert "HELIOS-AI" in html
     assert "Mobile Companion Node" in html

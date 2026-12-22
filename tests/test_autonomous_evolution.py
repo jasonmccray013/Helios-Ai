@@ -8,7 +8,7 @@ from core.learned_rules import LearnedRulesEngine
 from core.dynamic_registry import DynamicToolRegistry
 
 
-def test_planner_prompt_has_helios-ai_evo_rebrand_and_rules():
+def test_planner_prompt_has_helios_ai_evo_rebrand_and_rules():
     assert "Helios-Ai Evo" in PLANNER_PROMPT
     assert "Helios-Ai - Lite" not in PLANNER_PROMPT
     assert "Echo HUD" not in PLANNER_PROMPT

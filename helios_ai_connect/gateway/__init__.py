@@ -5,11 +5,11 @@ from .discovery import GatewayDiscovery
 from .models import DeviceRecord, PairingOffer
 from .pairing import PairingManager
 from .protocol import ProtocolTypes, build_message
-from .server import Helios-AiGateway, Helios-AiGatewayConfig
+from .server import HeliosAiGateway, HeliosAiGatewayConfig
 
 __all__ = [
-    "Helios-AiGateway",
-    "Helios-AiGatewayConfig",
+    "HeliosAiGateway",
+    "HeliosAiGatewayConfig",
     "CapabilityManager",
     "CommandRouter",
     "DeviceManager",

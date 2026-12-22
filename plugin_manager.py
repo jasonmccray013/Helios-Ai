@@ -9,7 +9,7 @@ class PluginManager:
         self.base_dir = Path(base_dir)
         self.plugins_dir = self.base_dir / "plugins"
         self.plugins: list[Any] = []
-        self.helios-ai = None
+        self.helios_ai = None
 
     def load_plugins(self) -> None:
         if not self.plugins_dir.exists():
@@ -33,15 +33,15 @@ class PluginManager:
             except Exception as exc:
                 print(f"[Plugins] Failed to load {p.name}: {exc}")
 
-    def register_helios-ai(self, helios-ai_obj) -> None:
-        self.helios-ai = helios-ai_obj
+    def register_helios_ai(self, helios_ai_obj) -> None:
+        self.helios_ai = helios_ai_obj
         for p in list(self.plugins):
             try:
-                fn = getattr(p, "on_helios-ai_created", None)
+                fn = getattr(p, "on_helios_ai_created", None)
                 if callable(fn):
-                    fn(helios-ai_obj)
+                    fn(helios_ai_obj)
             except Exception as exc:
-                print(f"[Plugins] on_helios-ai_created error: {exc}")
+                print(f"[Plugins] on_helios_ai_created error: {exc}")
 
     def dispatch(self, hook: str, *args, **kwargs):
         """Call hook on plugins. If any plugin returns True, stop and return True."""
@@ -51,7 +51,7 @@ class PluginManager:
                 if callable(fn):
                     # call with helios-ai if plugin expects it
                     try:
-                        res = fn(*args, **kwargs, helios-ai=self.helios-ai)
+                        res = fn(*args, **kwargs, helios_ai=self.helios_ai)
                     except TypeError:
                         res = fn(*args, **kwargs)
                     if res is True:

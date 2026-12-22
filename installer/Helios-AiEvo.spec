@@ -12,7 +12,7 @@ a = Analysis(
         (os.path.join(cwd, 'assets'), 'assets'),
         (os.path.join(cwd, 'config'), 'config'),
         (os.path.join(cwd, 'core'), 'core'),
-        (os.path.join(cwd, 'helios-ai_connect'), 'helios-ai_connect'),
+        (os.path.join(cwd, 'helios_ai_connect'), 'helios_ai_connect'),
         (os.path.join(cwd, 'actions'), 'actions'),
         (os.path.join(cwd, 'dashboard/static'), 'dashboard/static'),
         (os.path.join(cwd, 'smart_home'), 'smart_home'),

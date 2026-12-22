@@ -1,5 +1,5 @@
 """
-helios-ai_connect/gateway/mobile_portal.py
+helios_ai_connect/gateway/mobile_portal.py
 Zero-Install Mobile Companion Web Portal for Helios-Ai.
 Provides instant lock-screen notifications, Web Audio chimes, live WebSocket mesh syncing,
 and bidirectional voice & remote controls on Android and iOS devices without installing an app.

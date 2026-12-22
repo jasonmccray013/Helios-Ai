@@ -142,8 +142,8 @@ def test_execute_cart_or_buy():
         assert res["target"] == "pc"
         mock_web.assert_called_once_with("https://amazon.in/dp/test")
 
-    # Mobile mode test with mocked helios-ai_connect
-    with patch("actions.helios-ai_connect.connect_execute", return_value='{"success": true}') as mock_connect:
+    # Mobile mode test with mocked helios_ai_connect
+    with patch("actions.helios_ai_connect.connect_execute", return_value='{"success": true}') as mock_connect:
         res_mobile = agent.execute_cart_or_buy("https://flipkart.com/item/test", platform="flipkart", mode="phone")
         assert res_mobile["success"] is True
         assert res_mobile["target"] == "phone"

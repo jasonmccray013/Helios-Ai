@@ -177,11 +177,11 @@ def update_memory(memory_update: dict) -> dict:
     return memory
 
 
-def should_extract_memory(user_text: str, helios-ai_text: str, api_key: str = "") -> bool:
+def should_extract_memory(user_text: str, helios_ai_text: str, api_key: str = "") -> bool:
     try:
         from or_client import client
 
-        combined = f"User: {user_text[:300]}\nHelios-Ai: {helios-ai_text[:1000]}"
+        combined = f"User: {user_text[:300]}\nHelios-Ai: {helios_ai_text[:1000]}"
 
         result = client.chat(
             f"Does this conversation contain ANY of the following?\n"
@@ -203,11 +203,11 @@ def should_extract_memory(user_text: str, helios-ai_text: str, api_key: str = ""
         return False
 
 
-def extract_memory(user_text: str, helios-ai_text: str, api_key: str = "") -> dict:
+def extract_memory(user_text: str, helios_ai_text: str, api_key: str = "") -> dict:
     try:
         from or_client import client
 
-        combined = f"User: {user_text[:600]}\nHelios-Ai: {helios-ai_text[:300]}"
+        combined = f"User: {user_text[:600]}\nHelios-Ai: {helios_ai_text[:300]}"
 
         raw = client.chat(
             f"Extract ALL memorable personal facts from this conversation. Any language.\n"
@@ -636,7 +636,7 @@ _COMMON_TECH = {
 }
 
 
-def auto_learn_interaction(user_text: str, helios-ai_text: str = "") -> dict:
+def auto_learn_interaction(user_text: str, helios_ai_text: str = "") -> dict:
     """
     Adaptive Living Knowledge Graph extractor (Pillar 5).
     Runs deterministic, zero-latency heuristic extraction across user interaction turns:

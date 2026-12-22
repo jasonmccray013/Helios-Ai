@@ -64,7 +64,7 @@ except Exception:
 from discord_bot import DiscordBotService
 from gesture_utils import estimate_gesture_state, estimate_two_hand_zoom, orient_cursor_for_display, GestureTracker
 from smart_home import SmartHomeService
-from smart_home_page_new import Helios-AiHomePage, _DeviceTile
+from smart_home_page_new import HeliosAiHomePage, _DeviceTile
 from core.local_brain import local_brain
 from workspace_store import store as workspace_store
 from core.identity import identity
@@ -4892,7 +4892,7 @@ class SmallPanelCard(QFrame):
         self._body_lbl.setStyleSheet(f"color: {accent}; background: transparent;")
         lay.addWidget(self._body_lbl)
 
-class Helios-AiTelemetryWing(QFrame):
+class HeliosAiTelemetryWing(QFrame):
     """
     Helios-Ai Right Wing: Live Operations, Research Streams, and Sources.
     Auto-dismisses in 10 seconds unless pinned or hovered.
@@ -5205,7 +5205,7 @@ class Helios-AiTelemetryWing(QFrame):
         self._anim.start()
 
 
-class Helios-AiResultWing(QFrame):
+class HeliosAiResultWing(QFrame):
     """
     Helios-Ai Left Wing: Final Results, Generated Deliverables (PDF/Word/Media/Code),
     Executive Summary Bullets, and Quick Action Buttons.
@@ -8429,17 +8429,17 @@ class BootSequenceOverlay(QWidget):
                 spacing_prog = min(1.0, (self._time - 1.35) / 1.5)
                 letter_spacing = 10.0 + (spacing_prog * 14.0)
 
-                font_helios-ai = QFont("Segoe UI", 56, QFont.Weight.Black)
-                font_helios-ai.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, letter_spacing)
-                painter.setFont(font_helios-ai)
+                font_helios_ai = QFont("Segoe UI", 56, QFont.Weight.Black)
+                font_helios_ai.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, letter_spacing)
+                painter.setFont(font_helios_ai)
 
-                rect_helios-ai = QRectF(cx - 500, cy - 85, 1000, 90)
+                rect_helios_ai = QRectF(cx - 500, cy - 85, 1000, 90)
 
                 # Outer text cyan glow
                 glow_col = QColor(0, 240, 255, int(text_alpha * 0.45))
                 painter.setPen(glow_col)
                 for ox, oy in [(-2, 0), (2, 0), (0, -2), (0, 2), (-1, -1), (1, 1)]:
-                    painter.drawText(rect_helios-ai.translated(ox, oy), Qt.AlignmentFlag.AlignCenter, "HELIOS-AI")
+                    painter.drawText(rect_helios_ai.translated(ox, oy), Qt.AlignmentFlag.AlignCenter, "HELIOS-AI")
 
                 # Core white text with dynamic shimmer
                 if 1.8 <= self._time < 2.5:
@@ -8454,7 +8454,7 @@ class BootSequenceOverlay(QWidget):
                 else:
                     painter.setPen(QColor(255, 255, 255, text_alpha))
 
-                painter.drawText(rect_helios-ai, Qt.AlignmentFlag.AlignCenter, "HELIOS-AI")
+                painter.drawText(rect_helios_ai, Qt.AlignmentFlag.AlignCenter, "HELIOS-AI")
 
             # -------------------------------------------------------------
             # 4. DRAW "AI - EVO" WITH MAXIMUM IMPACT (>= 2.5s)
@@ -10197,8 +10197,8 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
 
-    def set_helios-ai_connect_service(self, service):
-        self._helios-ai_connect = service
+    def set_helios_ai_connect_service(self, service):
+        self._helios_ai_connect = service
         if hasattr(self, "_devices_page"):
             self._devices_page.set_service(service)
             if service is not None:
@@ -11410,8 +11410,8 @@ class MainWindow(QMainWindow):
         self._developer_card.hide()
         self._developer_status_lbl = QLabel(self._hidden_legacy_container)
 
-        self._hud_result_wing = Helios-AiResultWing(self)
-        self._hud_telemetry_wing = Helios-AiTelemetryWing(self)
+        self._hud_result_wing = HeliosAiResultWing(self)
+        self._hud_telemetry_wing = HeliosAiTelemetryWing(self)
         self._command_card = self._hud_result_wing
         self._result_card = self._hud_telemetry_wing
 
@@ -11494,8 +11494,8 @@ class MainWindow(QMainWindow):
         cmd_lay.addLayout(self._build_command_row())
         stage.addWidget(self._command_panel)
 
-        self._home_page = Helios-AiHomePage()
-        self._devices_page = Helios-AiConnectDevicesPage(self)
+        self._home_page = HeliosAiHomePage()
+        self._devices_page = HeliosAiConnectDevicesPage(self)
         self._center_stack = QStackedWidget()
         self._center_stack.setStyleSheet("background: transparent; border: none;")
         self._center_stack.addWidget(w)
@@ -14518,7 +14518,7 @@ class SmartDevicesSection(QFrame):
                 background: rgba(0, 229, 255,0.16);
             }}
         """)
-        self._open_home_btn.clicked.connect(self._open_helios-ai_home)
+        self._open_home_btn.clicked.connect(self._open_helios_ai_home)
         header.addWidget(self._open_home_btn)
         root.addLayout(header)
 
@@ -14551,7 +14551,7 @@ class SmartDevicesSection(QFrame):
                 background: rgba(0, 229, 255,0.18);
             }}
         """)
-        empty_btn.clicked.connect(self._open_helios-ai_home)
+        empty_btn.clicked.connect(self._open_helios_ai_home)
         empty_lay.addStretch(1)
         empty_lay.addWidget(empty_title)
         empty_lay.addWidget(empty_desc)
@@ -14662,7 +14662,7 @@ class SmartDevicesSection(QFrame):
     def _controller_bridge(self):
         return self._controller
 
-    def _open_helios-ai_home(self):
+    def _open_helios_ai_home(self):
         bridge = self._controller_bridge()
         if bridge and hasattr(bridge, "_set_page"):
             bridge._set_page("home")
@@ -15091,7 +15091,7 @@ class _ConnectDeviceCard(QFrame):
         super().mouseReleaseEvent(event)
 
 
-class Helios-AiConnectDevicesPage(QFrame):
+class HeliosAiConnectDevicesPage(QFrame):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._service = None
@@ -15478,7 +15478,7 @@ class Helios-AiConnectDevicesPage(QFrame):
         self._onboarding_pulse = 0
 
     def _service_obj(self):
-        return self._service or getattr(self.parentWidget(), "_helios-ai_connect", None)
+        return self._service or getattr(self.parentWidget(), "_helios_ai_connect", None)
 
     def set_service(self, service):
         self._service = service
@@ -15735,7 +15735,7 @@ class _RootShim:
         pass
 
 
-class Helios-AiUI:
+class HeliosAiUI:
     def __init__(self, face_path: str, size=None, *, show_immediately: bool = True):
         self._app = QApplication.instance() or QApplication(sys.argv)
         self._app.setStyle("Fusion")
@@ -15871,8 +15871,8 @@ class Helios-AiUI:
     def _make_app_icon(self) -> QIcon:
         return _logo_icon()
 
-    def set_helios-ai_connect_service(self, service):
-        self._win.set_helios-ai_connect_service(service)
+    def set_helios_ai_connect_service(self, service):
+        self._win.set_helios_ai_connect_service(service)
 
 
     

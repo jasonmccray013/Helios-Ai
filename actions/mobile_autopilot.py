@@ -2,7 +2,7 @@ import json
 import time
 import re
 from pathlib import Path
-from actions.helios-ai_connect import connect_execute
+from actions.helios_ai_connect import connect_execute
 
 def _build_prompt(instruction: str, ui_tree: dict) -> str:
     nodes = ui_tree.get("nodes", [])

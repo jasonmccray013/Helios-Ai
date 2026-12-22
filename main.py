@@ -52,7 +52,7 @@ except Exception:
 import sounddevice as sd
 from google import genai
 from google.genai import types
-from ui import Helios-AiUI
+from ui import HeliosAiUI
 from memory.memory_manager import (
     load_memory, update_memory, format_memory_for_prompt,
     should_extract_memory, extract_memory, auto_learn_interaction
@@ -74,7 +74,7 @@ from actions.file_controller   import file_controller
 from actions.office_builder     import create_presentation, create_spreadsheet
 from actions.docx_tools        import word_document
 from actions.pdf_tools         import create_pdf
-from actions.helios-ai_connect    import (
+from actions.helios_ai_connect    import (
     connect_list_devices,
     connect_get_device,
     connect_get_capabilities,
@@ -107,9 +107,9 @@ except ImportError:
         start_ig_daemon = None
 
 try:
-    from helios-ai_connect.service import get_service as get_helios-ai_connect_service
+    from helios_ai_connect.service import get_service as get_helios_ai_connect_service
 except Exception:
-    get_helios-ai_connect_service = None
+    get_helios_ai_connect_service = None
 
 
 def get_base_dir():
@@ -665,11 +665,11 @@ def _build_task_plan(text: str) -> list[str]:
 
 _last_memory_input = ""
 
-def _update_memory_async(user_text: str, helios-ai_text: str) -> None:
+def _update_memory_async(user_text: str, helios_ai_text: str) -> None:
     global _last_memory_input
 
     user_text   = (user_text   or "").strip()
-    helios-ai_text = (helios-ai_text or "").strip()
+    helios_ai_text = (helios_ai_text or "").strip()
 
     if len(user_text) < 4 or user_text == _last_memory_input:
         return
@@ -677,7 +677,7 @@ def _update_memory_async(user_text: str, helios-ai_text: str) -> None:
 
     # Fast deterministic heuristic extraction (Pillar 5 - Living Knowledge Graph)
     try:
-        learned = auto_learn_interaction(user_text, helios-ai_text)
+        learned = auto_learn_interaction(user_text, helios_ai_text)
         if learned:
             print(f"[Memory] 🧠 Auto-learned: {list(learned.keys())}")
     except Exception as exc:
@@ -685,9 +685,9 @@ def _update_memory_async(user_text: str, helios-ai_text: str) -> None:
 
     try:
         api_key = _get_api_key()
-        if not should_extract_memory(user_text, helios-ai_text, api_key):
+        if not should_extract_memory(user_text, helios_ai_text, api_key):
             return
-        data = extract_memory(user_text, helios-ai_text, api_key)
+        data = extract_memory(user_text, helios_ai_text, api_key)
         if data:
             update_memory(data)
             print(f"[Memory] ✅ {list(data.keys())}")
@@ -1685,7 +1685,7 @@ TOOL_DECLARATIONS = [
         }
     },
     {
-        "name": "shutdown_helios-ai",
+        "name": "shutdown_helios_ai",
         "description": (
             "Shuts down the assistant completely. "
         "Call this when the user expresses intent to end the conversation, "
@@ -2374,9 +2374,9 @@ TOOL_DECLARATIONS = [
 ]
 
 
-class Helios-AiLive:
+class HeliosAiLive:
 
-    def __init__(self, ui: Helios-AiUI, dashboard=None, dashboard_started: bool = False, enable_dashboard: bool = True):
+    def __init__(self, ui: HeliosAiUI, dashboard=None, dashboard_started: bool = False, enable_dashboard: bool = True):
         self.ui             = ui
         self._smart_home    = SmartHomeService()
         self.session        = None
@@ -2774,7 +2774,7 @@ class Helios-AiLive:
 
             connected_devices = []
             try:
-                from actions.helios-ai_connect import connect_list_devices
+                from actions.helios_ai_connect import connect_list_devices
                 dev_res = json.loads(connect_list_devices(parameters={}, player=self.ui))
                 connected_devices = dev_res.get("devices", [])
             except Exception:
@@ -2840,7 +2840,7 @@ class Helios-AiLive:
                     return
 
             if intent_res.intent == "mobile_connect" and source != "instagram":
-                if self._handle_helios-ai_connect_command(text, source=source or "local", parsed_intent=intent_res):
+                if self._handle_helios_ai_connect_command(text, source=source or "local", parsed_intent=intent_res):
                     return
 
             if intent_res.intent == "vision":
@@ -3577,10 +3577,10 @@ class Helios-AiLive:
                 if hasattr(self.ui, "begin_task_workspace"):
                     self.ui.begin_task_workspace(text, ["Analyzing specifications", "Scaffolding files", "Writing code", "Verifying build"], source=source or "local")
 
-                def _run_helios-ai_dev():
+                def _run_helios_ai_dev():
                     try:
                         import webbrowser
-                        from actions.helios-ai_dev_agent import run_dev_agent
+                        from actions.helios_ai_dev_agent import run_dev_agent
                         res = run_dev_agent({
                             "description": text,
                             "workspace_path": developer_workspace
@@ -3610,7 +3610,7 @@ class Helios-AiLive:
                         if hasattr(self.ui, "update_task_workspace"):
                             self.ui.update_task_workspace(status="Build Failed", output=str(exc), percent=0)
                         self.speak("There was an issue building the project, sir. Please check the logs.")
-                threading.Thread(target=_run_helios-ai_dev, daemon=True).start()
+                threading.Thread(target=_run_helios_ai_dev, daemon=True).start()
                 return
 
         except Exception as _dispatcher_exc:
@@ -3654,7 +3654,7 @@ class Helios-AiLive:
             print(f"[Registry] Match error: {e_dyn}")
 
         # Helios-Ai Connect Mobile Routing (fallback intercept)
-        if source != "instagram" and self._handle_helios-ai_connect_command(text, source=source or "local"):
+        if source != "instagram" and self._handle_helios_ai_connect_command(text, source=source or "local"):
             return
 
         developer_settings = self.ui._load_app_settings() if hasattr(self.ui, "_load_app_settings") else {}
@@ -3726,10 +3726,10 @@ class Helios-AiLive:
             if hasattr(self.ui, "begin_task_workspace"):
                 self.ui.begin_task_workspace(text, ["Analyzing specifications", "Scaffolding files", "Writing code", "Verifying build"], source=source or "local")
 
-            def _run_helios-ai_dev():
+            def _run_helios_ai_dev():
                 try:
                     import webbrowser
-                    from actions.helios-ai_dev_agent import run_dev_agent
+                    from actions.helios_ai_dev_agent import run_dev_agent
                     res = run_dev_agent({
                         "description": text,
                         "workspace_path": developer_workspace
@@ -3766,7 +3766,7 @@ class Helios-AiLive:
                         self.ui.update_task_workspace(status="Build Failed", output=str(exc), percent=0)
                     self.speak("There was an issue building the project, sir. Please check the logs.")
 
-            threading.Thread(target=_run_helios-ai_dev, daemon=True).start()
+            threading.Thread(target=_run_helios_ai_dev, daemon=True).start()
             return
 
         # Google Workspace Direct Command Handling (Gmail & Calendar checks)
@@ -4037,7 +4037,7 @@ class Helios-AiLive:
             self.ui.begin_task_workspace(text, _build_task_plan(text), source=source or "local")
         except Exception:
             pass
-        if source != "instagram" and self._handle_helios-ai_connect_command(text, source=source or "local"):
+        if source != "instagram" and self._handle_helios_ai_connect_command(text, source=source or "local"):
             return
         if self._handle_smart_home_command(text, source=source or "local"):
             return
@@ -4220,7 +4220,7 @@ class Helios-AiLive:
         candidate = re.sub(r"\s+", " ", candidate)
         return candidate
 
-    def _handle_helios-ai_connect_command(self, text: str, source: str = "local", parsed_intent: Any = None) -> bool:
+    def _handle_helios_ai_connect_command(self, text: str, source: str = "local", parsed_intent: Any = None) -> bool:
         normalized = re.sub(r"\s+", " ", re.sub(r"[^a-z0-9\s%]", " ", text.lower())).strip()
         
         action = None
@@ -6330,7 +6330,7 @@ class Helios-AiLive:
                 from actions.image_generator import generate_image
                 r = await loop.run_in_executor(None, lambda: generate_image(parameters=args, player=self.ui, speak=self.speak))
                 result = r or "Image generation complete."
-            elif name == "shutdown_helios-ai":
+            elif name == "shutdown_helios_ai":
                 self.ui.write_log("SYS: Shutdown requested.")
                 self.speak("Goodbye, sir.")
 
@@ -6492,7 +6492,7 @@ class Helios-AiLive:
         def callback(indata, frames, time_info, status):
             nonlocal silence_chunks
             with self._speaking_lock:
-                helios-ai_speaking = self._is_speaking
+                helios_ai_speaking = self._is_speaking
             if self._phone_active:
                 return
 
@@ -6525,7 +6525,7 @@ class Helios-AiLive:
                                 pass
 
                 # 2. If Helios-Ai is actively speaking: check ONLY for deliberate user barge-in!
-                if helios-ai_speaking:
+                if helios_ai_speaking:
                     norm_lvl = lvl / 32767.0
                     user_speaking = False
                     # Allow a 250ms onset grace period so initial speaker transients do not false-trigger
@@ -6860,7 +6860,7 @@ def main():
     except Exception as exc:
         _startup_log(f"GitHub update skipped: {exc}")
     _ensure_desktop_shortcut()
-    ui = Helios-AiUI(str(BASE_DIR / "assets" / "Helios-Ai_Lite_Logo.png"), show_immediately=True)
+    ui = HeliosAiUI(str(BASE_DIR / "assets" / "Helios-Ai_Lite_Logo.png"), show_immediately=True)
     dashboard = None
     dashboard_enabled = DashboardServer is not None and not _is_port_in_use(8000)
     if DashboardServer is not None and not dashboard_enabled:
@@ -6887,26 +6887,26 @@ def main():
         threading.Thread(target=_start_dashboard_server, daemon=True).start()
         _startup_log("dashboard thread spawned")
 
-    helios-ai_connect = None
-    helios-ai_connect_enabled = False
-    if get_helios-ai_connect_service is not None:
+    helios_ai_connect = None
+    helios_ai_connect_enabled = False
+    if get_helios_ai_connect_service is not None:
         try:
-            helios-ai_connect = get_helios-ai_connect_service(BASE_DIR)
-            helios-ai_connect_enabled = bool(helios-ai_connect.gateway.config.enabled)
+            helios_ai_connect = get_helios_ai_connect_service(BASE_DIR)
+            helios_ai_connect_enabled = bool(helios_ai_connect.gateway.config.enabled)
         except Exception as exc:
             _startup_log(f"helios-ai connect init failed: {exc}")
             try:
                 ui.write_log(f"ERR: Helios-Ai Connect failed to initialize: {exc}")
             except Exception:
                 pass
-            helios-ai_connect = None
+            helios_ai_connect = None
     try:
-        if helios-ai_connect is not None and hasattr(ui, "set_helios-ai_connect_service"):
-            ui.set_helios-ai_connect_service(helios-ai_connect)
+        if helios_ai_connect is not None and hasattr(ui, "set_helios_ai_connect_service"):
+            ui.set_helios_ai_connect_service(helios_ai_connect)
     except Exception:
         pass
-    if helios-ai_connect is not None and helios-ai_connect_enabled:
-        connect_port = int(getattr(helios-ai_connect.gateway.config, "port", 8765))
+    if helios_ai_connect is not None and helios_ai_connect_enabled:
+        connect_port = int(getattr(helios_ai_connect.gateway.config, "port", 8765))
         if _is_port_in_use(connect_port):
             _startup_log(f"helios-ai connect disabled: port {connect_port} already in use")
             try:
@@ -6914,10 +6914,10 @@ def main():
             except Exception:
                 pass
         else:
-            def _start_helios-ai_connect_server():
+            def _start_helios_ai_connect_server():
                 try:
                     _startup_log("helios-ai connect thread started")
-                    helios-ai_connect.start_background()
+                    helios_ai_connect.start_background()
                     _startup_log("helios-ai connect thread spawned")
                 except Exception as exc:
                     _startup_log(f"helios-ai connect thread error: {exc}")
@@ -6926,7 +6926,7 @@ def main():
                     except Exception:
                         pass
 
-            threading.Thread(target=_start_helios-ai_connect_server, daemon=True).start()
+            threading.Thread(target=_start_helios_ai_connect_server, daemon=True).start()
 
 
 
@@ -6969,7 +6969,7 @@ def main():
         _startup_log("runner waiting api key")
         ui.wait_for_api_key()
         _startup_log("runner api key ready")
-        helios-ai_evo = Helios-AiLive(
+        helios_ai_evo = HeliosAiLive(
             ui,
             dashboard=dashboard,
             dashboard_started=dashboard is not None,
@@ -6980,18 +6980,18 @@ def main():
         def _proactive_sensorium_voice(alert_type: str, meta: dict):
             # Meeting mode transitions
             if alert_type == "meeting_mode_enter":
-                helios-ai_evo._start_meeting_mode({
+                helios_ai_evo._start_meeting_mode({
                     "app": meta.get("process", "Meeting"),
                     "title": meta.get("message", "Meeting Mode")
                 })
             elif alert_type == "meeting_mode_exit":
-                helios-ai_evo._stop_meeting_mode("Meeting concluded. Normal audio levels restored.")
+                helios_ai_evo._stop_meeting_mode("Meeting concluded. Normal audio levels restored.")
 
             # Morning greeting -> compile daily briefing and deliver via Charon voice
             elif alert_type == "morning_greeting":
                 threading.Thread(
                     target=_speak_daily_briefing,
-                    kwargs={"ui": helios-ai_evo.ui, "speak": helios-ai_evo.speak},
+                    kwargs={"ui": helios_ai_evo.ui, "speak": helios_ai_evo.speak},
                     daemon=True,
                     name="morning-briefing-worker"
                 ).start()
@@ -7000,18 +7000,18 @@ def main():
             spoken_text = meta.get("speech")
             if spoken_text and not getattr(ui, "muted", False):
                 try:
-                    helios-ai_evo.speak(spoken_text, proactive=True)
+                    helios_ai_evo.speak(spoken_text, proactive=True)
                 except Exception as exc:
                     print(f"[Sensorium Speak Error]: {exc}")
 
         sensorium.register_interjection_handler(_proactive_sensorium_voice)
         try:
             if plugin_manager is not None:
-                helios-ai_evo.plugin_manager = plugin_manager
-                plugin_manager.register_helios-ai(helios-ai_evo)
+                helios_ai_evo.plugin_manager = plugin_manager
+                plugin_manager.register_helios_ai(helios_ai_evo)
                 # allow plugins to run a startup hook
                 try:
-                    plugin_manager.dispatch("on_startup", helios-ai_evo)
+                    plugin_manager.dispatch("on_startup", helios_ai_evo)
                 except Exception:
                     pass
         except Exception:
@@ -7029,8 +7029,8 @@ def main():
                 if is_auto:
                     return _ig_gemini_reply(username, text)
                 else:
-                    helios-ai_evo._ig_reply_mode = True
-                    helios-ai_evo._ig_pending_thread = {
+                    helios_ai_evo._ig_reply_mode = True
+                    helios_ai_evo._ig_pending_thread = {
                         "thread_id": thread_id,
                         "username": username,
                         "message": text
@@ -7040,7 +7040,7 @@ def main():
                     msg = f"You received a new Instagram message from {username}{snippet}. What should I reply, or should I take over the chat?"
                     ui.write_log(f"📱 Insta (@{username}): {clean_text or '[Media/Attachment]'}")
                     ui.write_log(f"Helios-Ai Evo: {msg}")
-                    helios-ai_evo.speak(msg)
+                    helios_ai_evo.speak(msg)
                     return None
                 
             set_ig_prompt_callback(_ig_handler)
@@ -7061,7 +7061,7 @@ def main():
                     msg = f"You received a new email from {sender} with subject: {subj_preview}."
                     ui.write_log(f"📧 Email ({sender}): {clean_subj}")
                     ui.write_log(f"Helios-Ai Evo: {msg}")
-                    helios-ai_evo.speak(msg)
+                    helios_ai_evo.speak(msg)
 
                 set_email_prompt_callback(_email_handler)
                 start_email_daemon(poll_interval=25)
@@ -7085,21 +7085,21 @@ def main():
                         _last_clipboard_speak_time = now
                         msg = "I noticed an error traceback on your clipboard, sir. Would you like me to analyze and heal it?"
                         ui.write_log(f"Helios-Ai Evo: {msg}")
-                        helios-ai_evo.speak(msg, proactive=True)
+                        helios_ai_evo.speak(msg, proactive=True)
                 elif category == "youtube_url":
                     ui.write_log(f"📋 CLIPBOARD [YouTube]: {clean}")
                     if now - _last_clipboard_speak_time > 300:
                         _last_clipboard_speak_time = now
                         msg = "YouTube link detected. Let me know if you'd like a summary or key insights."
                         ui.write_log(f"Helios-Ai Evo: {msg}")
-                        helios-ai_evo.speak(msg, proactive=True)
+                        helios_ai_evo.speak(msg, proactive=True)
                 elif category == "github_url":
                     ui.write_log(f"📋 CLIPBOARD [GitHub]: {clean}")
                     if now - _last_clipboard_speak_time > 300:
                         _last_clipboard_speak_time = now
                         msg = "GitHub repository copied. I'm ready to clone or inspect the code whenever you are."
                         ui.write_log(f"Helios-Ai Evo: {msg}")
-                        helios-ai_evo.speak(msg, proactive=True)
+                        helios_ai_evo.speak(msg, proactive=True)
                 elif category in ("json_data", "sql_query", "code_snippet"):
                     ui.write_log(f"📋 CLIPBOARD [{category}]: {clean[:80]}...")
                     if now - _last_clipboard_speak_time > 600:
@@ -7107,7 +7107,7 @@ def main():
                         reply = _clipboard_gemini_reply(clean[:1000])
                         if reply:
                             ui.write_log(f"Helios-Ai Evo (Clipboard): {reply}")
-                            helios-ai_evo.speak(reply, proactive=True)
+                            helios_ai_evo.speak(reply, proactive=True)
 
             clip_sentry = ClipboardSentry(callback=_clipboard_callback)
             clip_sentry.start()
@@ -7150,7 +7150,7 @@ def main():
                             target=lambda: AutoHealEngine.heal_traceback(
                                 tb_to_heal,
                                 player=ui,
-                                speak=helios-ai_evo.speak,
+                                speak=helios_ai_evo.speak,
                                 module_name=""
                             ),
                             daemon=True,
@@ -7172,7 +7172,7 @@ def main():
                     pass
             get_game_sentinel_manager().start_background_watchdog(
                 poll_interval=3.5,
-                speak_cb=helios-ai_evo.speak,
+                speak_cb=helios_ai_evo.speak,
                 hud_cb=_game_hud_cb
             )
         except Exception as e_gs:
@@ -7182,13 +7182,13 @@ def main():
         try:
             from core.anticipatory_watcher import get_anticipatory_watcher
             watcher = get_anticipatory_watcher()
-            watcher.set_nudge_callback(lambda msg, cat: helios-ai_evo.speak(msg))
+            watcher.set_nudge_callback(lambda msg, cat: helios_ai_evo.speak(msg))
             watcher.start()
         except Exception as e_watch:
             logger.debug(f"[AnticipatoryWatcher] Start error: {e_watch}")
 
         try:
-            asyncio.run(helios-ai_evo.run())
+            asyncio.run(helios_ai_evo.run())
         except KeyboardInterrupt:
             print("\n🔴 Shutting down...")
 

@@ -1092,7 +1092,7 @@ class NetSentinel:
         # 5. Push to any active WebSocket / Web Companion sessions
         web_push_sent = False
         try:
-            from helios-ai_connect.service import get_service
+            from helios_ai_connect.service import get_service
             from pathlib import Path
             svc = get_service(Path(__file__).resolve().parent.parent)
             if svc and svc.gateway and svc.gateway.is_running():
@@ -1170,7 +1170,7 @@ class NetSentinel:
 
         # Push notification to any connected mobile companion web sessions
         try:
-            from helios-ai_connect.service import get_service
+            from helios_ai_connect.service import get_service
             from pathlib import Path
             svc = get_service(Path(__file__).resolve().parent.parent)
             if svc and svc.gateway and svc.gateway.is_running():
