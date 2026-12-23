@@ -1,18 +1,17 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
 
-title Helios-Ai Evo - Launcher
+title Helios-Ai - Launcher
 cd /d "%~dp0"
 
 color 0E
 
 echo ==========================================================================
-echo   ____  ____      _    _   _ __  __    _      _    ___ 
-echo  ^| __ )^|  _ \    / \  ^| ^| ^| ^|  \/  ^|  / \    / \  ^|_ _^|
-echo  ^|  _ \^| ^|_) ^|  / _ \ ^| ^|_^| ^| ^|\/^| ^| / _ \  / _ \  ^| ^| 
-echo  ^| ^|_) ^|  _ ^<  / ___ \^|  _  ^| ^|  ^| ^|/ ___ \/ ___ \ ^| ^| 
-echo  ^|____/^|_^| \_\/_/   \_\_^| ^|_^|_^|  ^|_/_/   \_\_/   \_\___^|
-echo                       HELIOS-AI EVO
+echo  ^| ^|  ^| ^| ____ ^| ^|     ^| ^|  ___  ^| ^|___
+echo  ^| ^|__^| ^|^|  __^| ^|     ^| ^| / _ \ ^|  _  \
+echo  ^|  __  ^|^| ^|__  ^| ^|___  ^| ^|^| (_) ^|^| ^| ^| ^|
+echo  ^|_^|  ^|_^|^|____^| ^|_____^| ^|_^| \___/ ^|_^| ^|_^|
+echo                       HELIOS-AI
 echo          AUTONOMOUS SELF-EVOLUTION COGNITIVE ENGINE
 echo    [Skill Forge // Crucible Sandbox // 180 FPS HoloCore]
 echo ==========================================================================
