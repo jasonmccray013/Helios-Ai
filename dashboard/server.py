@@ -651,7 +651,7 @@ class DashboardServer:
         except Exception:
             pass
         # Fallback to alternate salts
-        for alt_salt in (b'HELIOS-AI EVO-DASHBOARD-v1', b'HELIOS-AI-DASHBOARD-v1'):
+        for alt_salt in (b'HELIOS-AI HELIOS-AI-DASHBOARD-v1', b'HELIOS-AI-DASHBOARD-v1'):
             try:
                 alt_key = _derive_key(sk, salt=alt_salt)
                 return _decrypt_cbc(alt_key, enc_b64)
@@ -924,7 +924,14 @@ class DashboardServer:
 
         # ── Ultra-Low-Latency Bidirectional Live Voice WebSocket ─────────────
         @app.websocket("/ws/live-voice")
-        async def live_voice_ws(websocket: WebSocket):
+        async def live_voice_ws(websocket: WebSocket, token: str = ""):
+            # Same session-token gate as /ws and /ws/phone-audio: this socket
+            # feeds the voice engine and can trigger desktop commands, so it
+            # must never accept unauthenticated LAN clients.
+            tok = token.strip()
+            if not tok or tok not in self._tokens:
+                await websocket.close(code=4001)
+                return
             await websocket.accept()
             from core.live_voice_engine import LiveVoiceEngine
             engine = LiveVoiceEngine.get_instance()

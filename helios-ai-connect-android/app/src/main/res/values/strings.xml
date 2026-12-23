@@ -1,4 +1,4 @@
 <resources>
-    <string name="app_name">Helios-Ai Evo Connect</string>
-    <string name="accessibility_service_description">Helios-Ai Evo Connect accessibility bridge for device control setup.</string>
+    <string name="app_name">Helios-Ai Connect</string>
+    <string name="accessibility_service_description">Helios-Ai Connect accessibility bridge for device control setup.</string>
 </resources>

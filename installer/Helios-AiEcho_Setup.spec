@@ -1,10 +1,10 @@
 # -*- mode: python ; coding: utf-8 -*-
 import os
-cwd = 'D:\\TiTech Prabha Solution\\Helios-Ai\\Helios-Ai\\Helios-Ai---Lite-main\\Helios-Ai---Lite-main'
-source_dir = 'D:\\TiTech Prabha Solution\\Helios-Ai\\Helios-Ai\\Helios-Ai---Lite-main\\Helios-Ai---Lite-main\\installer\\dist\\Helios-AiEcho'
+cwd = os.getcwd()
+source_dir = os.path.join(cwd, 'dist', 'Helios-AiEcho')
 
 a = Analysis(
-    ['D:\\TiTech Prabha Solution\\Helios-Ai\\Helios-Ai\\Helios-Ai---Lite-main\\Helios-Ai---Lite-main\\install_wizard.py'],
+    [os.path.join(cwd, 'installer', 'install_wizard.py')],
     pathex=[],
     binaries=[],
     datas=[
@@ -42,5 +42,5 @@ exe = EXE(
     entitlements_file=None,
     uac_admin=True,
     icon=os.path.join(cwd, 'assets/Helios-Ai_Lite_Logo.ico') if __import__('os').path.exists(__import__('os').path.join(cwd, 'assets/Helios-Ai_Lite_Logo.ico')) else None,
-    version=os.path.join(cwd, 'version_setup.txt')
+    version=os.path.join(cwd, 'version_setup.txt') if os.path.exists(os.path.join(cwd, 'version_setup.txt')) else None
 )

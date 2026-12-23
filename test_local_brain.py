@@ -7,7 +7,7 @@ import sys
 from core.local_brain import local_brain
 
 print("=" * 60)
-print("  HELIOS-AI EVO v2: LOCAL BRAIN TEST")
+print("  HELIOS-AI HELIOS-AI v2: LOCAL BRAIN TEST")
 print("=" * 60)
 
 available = local_brain.is_available()
@@ -23,7 +23,7 @@ if available:
         try:
             res = local_brain.chat_complete(
                 messages=[
-                    {"role": "system", "content": "You are Helios-Ai Evo, a concise desktop AI."},
+                    {"role": "system", "content": "You are Helios-Ai, a concise desktop AI."},
                     {"role": "user", "content": "Introduce yourself in one punchy sentence."}
                 ],
                 model=test_model

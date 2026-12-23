@@ -47,7 +47,7 @@ class HeliosAiGatewayDiscovery(private val context: Context) {
 
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
                 val serviceType = serviceInfo.serviceType ?: return
-                if (!serviceType.contains("_HELIOS-AI._tcp", ignoreCase = true)) return
+                if (!serviceType.contains("_heliosai._tcp", ignoreCase = true)) return
                 resolveListener?.let { nsdManager.resolveService(serviceInfo, it) }
             }
 
@@ -55,7 +55,7 @@ class HeliosAiGatewayDiscovery(private val context: Context) {
         }
 
         runCatching {
-            nsdManager.discoverServices("_HELIOS-AI._tcp.", NsdManager.PROTOCOL_DNS_SD, discoveryListener)
+            nsdManager.discoverServices("_heliosai._tcp.", NsdManager.PROTOCOL_DNS_SD, discoveryListener)
         }.onFailure {
             onError(it.message ?: "Discovery unavailable.")
         }

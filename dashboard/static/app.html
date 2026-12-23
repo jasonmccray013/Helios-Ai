@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>Helios-Ai Evo Remote</title>
+  <title>Helios-Ai Remote</title>
   <script src="/static/crypto.js"></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
@@ -537,7 +537,7 @@
   <!-- Header -->
   <header>
     <div class="brand-wrap">
-      <div class="brand-logo">⚡ HELIOS-AI <span>EVO</span></div>
+      <div class="brand-logo">⚡ HELIOS-AI <span>HELIOS-AI</span></div>
     </div>
     <div id="status-badge" class="status-badge connecting">
       <span class="dot"></span>
@@ -608,7 +608,7 @@
     <!-- TAB 3: CHAT & VOICE -->
     <div id="view-chat" class="tab-view">
       <div id="feed">
-        <div class="chat-bubble sys">Remote connection to Helios-Ai Evo established.</div>
+        <div class="chat-bubble sys">Remote connection to Helios-Ai established.</div>
       </div>
 
       <div class="quick-prompts">
@@ -622,7 +622,7 @@
       <div class="chat-input-bar">
         <button class="btn-wake-sm" onclick="doWake()">WAKE</button>
         <button id="mic-btn" class="btn-voice" onclick="toggleVoiceDictation()" title="Voice Dictation">🎤</button>
-        <input id="chat-inp" placeholder="Message Helios-Ai Evo..." autocomplete="off">
+        <input id="chat-inp" placeholder="Message Helios-Ai..." autocomplete="off">
         <button class="btn-send-chat" onclick="sendChatMessage()">➔</button>
       </div>
     </div>
@@ -753,7 +753,7 @@
 
         ws.onopen = () => {
           updateStatus('online', 'Connected');
-          toast('Connected to Helios-Ai Evo');
+          toast('Connected to Helios-Ai');
           if (reconnectTimer) { clearInterval(reconnectTimer); reconnectTimer = null; }
         };
 

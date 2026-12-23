@@ -1,9 +1,9 @@
 # -*- mode: python ; coding: utf-8 -*-
 import os
-cwd = 'D:\\TiTech Prabha Solution\\Helios-Ai\\Helios-Ai\\Helios-Ai---Lite-main\\Helios-Ai---Lite-main'
+cwd = os.getcwd()
 
 a = Analysis(
-    ['D:\\TiTech Prabha Solution\\Helios-Ai\\Helios-Ai\\Helios-Ai---Lite-main\\Helios-Ai---Lite-main\\main.py'],
+    [os.path.join(cwd, 'main.py')],
     pathex=[],
     binaries=[],
     datas=[
@@ -65,7 +65,7 @@ exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
     icon=__import__('os').path.join(cwd, 'assets/Helios-Ai_Lite_Logo.ico') if __import__('os').path.exists(__import__('os').path.join(cwd, 'assets/Helios-Ai_Lite_Logo.ico')) else None,
-    version=__import__('os').path.join(cwd, 'version.txt')
+    version=os.path.join(cwd, 'version.txt') if os.path.exists(os.path.join(cwd, 'version.txt')) else None
 )
 
 coll = COLLECT(

@@ -6,6 +6,7 @@ import com.heliosai.connect.commands.DeviceCommandHandler
 import com.heliosai.connect.core.AgentStateStore
 import com.heliosai.connect.core.HeliosAiProtocol
 import com.heliosai.connect.core.ChatMessage
+import com.heliosai.connect.core.CommandResult
 import com.heliosai.connect.core.ConnectionState
 import com.heliosai.connect.core.DeviceCredential
 import com.heliosai.connect.core.DeviceSnapshot
@@ -37,6 +38,7 @@ class HeliosAiWebSocketClient(
     private var currentOffer: PairingOffer? = null
     private var currentCredential: DeviceCredential? = null
     private var manualDisconnect = false
+    @Volatile private var authenticated = false
     private var reconnectAttempt = 0
     private var lastConnectUptime = 0L
 
@@ -47,6 +49,7 @@ class HeliosAiWebSocketClient(
             AgentStateStore.setGateway(endpoint)
             return
         }
+        authenticated = false
         currentEndpoint = endpoint
         currentCredential = credential
         currentOffer = offer
@@ -65,6 +68,7 @@ class HeliosAiWebSocketClient(
     }
 
     fun disconnect() {
+        authenticated = false
         manualDisconnect = true
         socket?.close(1000, "Disconnected by user")
         socket = null
@@ -157,15 +161,25 @@ class HeliosAiWebSocketClient(
 
     private fun handleCommandMessage(root: JSONObject) {
         val requestId = root.optString("request_id")
-        val payload = root.optJSONObject("payload") ?: JSONObject()
-        val action = payload.optString("action")
-        val params = payload.optJSONObject("parameters") ?: JSONObject()
-        val parameterMap = buildMap<String, Any?> {
-            params.keys().forEach { key ->
-                put(key, params.opt(key))
-            }
+        if (requestId.isBlank()) {
+            AgentStateStore.addLog("Dropped EXECUTE without request_id")
+            return
         }
-        val result = commandHandler.handle(action, parameterMap)
+        val result = if (!authenticated) {
+            // Never run device commands before pairing/authentication completes.
+            CommandResult(false, errorCode = "UNAUTHENTICATED",
+                error = "EXECUTE received before authentication")
+        } else try {
+            val payload = root.optJSONObject("payload") ?: JSONObject()
+            val action = payload.optString("action")
+            val params = payload.optJSONObject("parameters") ?: JSONObject()
+            val parameterMap = buildMap<String, Any?> {
+                params.keys().forEach { key -> put(key, params.opt(key)) }
+            }
+            commandHandler.handle(action, parameterMap)
+        } catch (e: Exception) {
+            CommandResult(false, errorCode = "INTERNAL", error = e.message ?: "Command failed")
+        }
         val response = HeliosAiProtocol.envelope(
             HeliosAiProtocol.RESULT,
             result.toJson(),
@@ -187,15 +201,24 @@ class HeliosAiWebSocketClient(
             gatewayHost = currentEndpoint?.host.orEmpty(),
             gatewayPort = currentEndpoint?.port ?: 8765,
         )
+        if (deviceId.isBlank() || secret.isBlank()) {
+            AgentStateStore.setError("Pairing response missing device credentials")
+            return
+        }
         storage.saveCredential(credential)
         currentCredential = credential
+        // Server already registered this socket as authenticated before
+        // sending PAIR_APPROVED; re-authenticating would replace the
+        // connection state and can orphan in-flight command futures.
+        authenticated = true
         AgentStateStore.setCredential(credential)
-        AgentStateStore.setStatus("Pair approved")
-        sendAuthenticate()
+        AgentStateStore.setConnectionState(ConnectionState.CONNECTED)
+        AgentStateStore.setStatus("Connected")
     }
 
     private inner class HeliosAiSocketListener : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
+            authenticated = false
             socket = webSocket
             reconnectAttempt = 0
             AgentStateStore.setConnectionState(ConnectionState.CONNECTING)
@@ -209,6 +232,7 @@ class HeliosAiWebSocketClient(
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
+            if (webSocket !== socket) return
             runCatching {
                 val root = JSONObject(text)
                 val type = root.optString("type")
@@ -218,8 +242,14 @@ class HeliosAiWebSocketClient(
                     }
                     HeliosAiProtocol.PAIR_APPROVED -> handlePairApproved(root)
                     HeliosAiProtocol.DEVICE_ONLINE -> {
-                        AgentStateStore.setConnectionState(ConnectionState.CONNECTED)
-                        AgentStateStore.setStatus("Connected")
+                        val onlineId = root.optJSONObject("payload")
+                            ?.optJSONObject("device")?.optString("device_id").orEmpty()
+                        val expectedId = currentCredential?.deviceId
+                        if (onlineId.isNotBlank() && (expectedId == null || onlineId == expectedId)) {
+                            authenticated = true
+                            AgentStateStore.setConnectionState(ConnectionState.CONNECTED)
+                            AgentStateStore.setStatus("Connected")
+                        }
                     }
                     HeliosAiProtocol.CAPABILITIES -> {
                         AgentStateStore.addLog("Capabilities synced")
@@ -229,7 +259,17 @@ class HeliosAiWebSocketClient(
                         send(HeliosAiProtocol.envelope(HeliosAiProtocol.PONG, JSONObject().put("status", "ok"), requestId = root.optString("request_id")))
                     }
                     HeliosAiProtocol.ERROR -> {
-                        AgentStateStore.setError(root.optJSONObject("payload")?.optString("error"))
+                        val payload = root.optJSONObject("payload")
+                        if (payload?.has("pending_id") == true) {
+                            // Credential-less HELLO queued for admin approval:
+                            // waiting, not an error.
+                            AgentStateStore.setStatus("Waiting for approval on PC")
+                        } else {
+                            if (payload?.optString("error") == "Authentication failed.") {
+                                authenticated = false
+                            }
+                            AgentStateStore.setError(payload?.optString("error"))
+                        }
                     }
                     HeliosAiProtocol.CHAT_MESSAGE -> {
                         val payload = root.optJSONObject("payload") ?: return
@@ -251,6 +291,8 @@ class HeliosAiWebSocketClient(
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            if (webSocket !== socket) return
+            authenticated = false
             socket = null
             AgentStateStore.addLog("Socket closed: $code $reason")
             AgentStateStore.setConnectionState(ConnectionState.DISCONNECTED)
@@ -259,6 +301,8 @@ class HeliosAiWebSocketClient(
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: okhttp3.Response?) {
+            if (webSocket !== socket) return
+            authenticated = false
             socket = null
             AgentStateStore.addLog("Socket failure: ${t.message}")
             AgentStateStore.setConnectionState(ConnectionState.DISCONNECTED)

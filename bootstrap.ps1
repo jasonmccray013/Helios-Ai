@@ -20,7 +20,7 @@ Write-Host " | __ )|  _ \    / \  | | | |  \/  |  / \    / \  |_ _|" -Foreground
 Write-Host " |  _ \| |_) |  / _ \ | |_| | |\/| | / _ \  / _ \  | | " -ForegroundColor Yellow
 Write-Host " | |_) |  _ <  / ___ \|  _  | |  | |/ ___ \/ ___ \ | | " -ForegroundColor Yellow
 Write-Host " |____/|_| \_\/_/   \_\_| |_|_|  |_/_/   \_\_/   \_\___|" -ForegroundColor Yellow
-Write-Host "                      HELIOS-AI EVO" -ForegroundColor Cyan
+Write-Host "                      HELIOS-AI HELIOS-AI" -ForegroundColor Cyan
 Write-Host "         AUTONOMOUS SELF-EVOLUTION COGNITIVE ENGINE" -ForegroundColor Green
 Write-Host "   [Skill Forge // Crucible Sandbox // 180 FPS HoloCore]" -ForegroundColor Cyan
 Write-Host "==========================================================================" -ForegroundColor Yellow

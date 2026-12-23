@@ -15,12 +15,12 @@ VSVersionInfo(
       StringTable(
         '040904B0',
         [StringStruct('CompanyName', 'User'),
-        StringStruct('FileDescription', 'Helios-Ai Evo AI Assistant'),
+        StringStruct('FileDescription', 'Helios-Ai AI Assistant'),
         StringStruct('FileVersion', '1.0.0'),
-        StringStruct('InternalName', 'Helios-AiEvo'),
+        StringStruct('InternalName', 'Helios-Ai'),
         StringStruct('LegalCopyright', '© User. All rights reserved.'),
-        StringStruct('OriginalFilename', 'Helios-AiEvo.exe'),
-        StringStruct('ProductName', 'Helios-Ai Evo'),
+        StringStruct('OriginalFilename', 'Helios-Ai.exe'),
+        StringStruct('ProductName', 'Helios-Ai'),
         StringStruct('ProductVersion', '1.0.0')])
       ]), 
     VarFileInfo([VarStruct('Translation', [1033, 1200])])

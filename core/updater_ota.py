@@ -7,7 +7,12 @@ import threading
 from pathlib import Path
 import subprocess
 
-GITHUB_REPO = "titechprabhasolutions/Helios-Ai---personal"
+GITHUB_REPO = "jasonmccray013/Helios-Ai"
+
+def _ota_enabled() -> bool:
+    # Disabled by default: no signed-release process exists yet, and an
+    # unverified download-and-execute path must fail closed.
+    return os.environ.get("HELIOS_OTA_ENABLED") == "1"
 
 def get_current_version() -> str:
     try:
@@ -31,6 +36,8 @@ def parse_semver(ver: str) -> tuple:
 
 def check_for_updates() -> dict | None:
     """Checks the GitHub API for a new release. Returns release data if an update is available."""
+    if not _ota_enabled():
+        return None
     try:
         url = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
         req = urllib.request.Request(url, headers={'User-Agent': 'Helios-AiEcho-OTA'})
@@ -54,6 +61,7 @@ def check_for_updates() -> dict | None:
                     return {
                         'version': latest_version,
                         'url': setup_asset.get('browser_download_url'),
+                        'digest': setup_asset.get('digest'),
                         'size': setup_asset.get('size', 0),
                         'notes': data.get('body', '')
                     }
@@ -61,8 +69,24 @@ def check_for_updates() -> dict | None:
         print(f"[OTA] Failed to check for updates: {e}")
     return None
 
-def download_and_apply_update(url: str, ui_callback=None):
-    """Downloads the setup executable and triggers the silent installation."""
+def download_and_apply_update(url: str, ui_callback=None, expected_digest: str | None = None):
+    """Downloads the setup executable and triggers the silent installation.
+
+    Refuses unless OTA is explicitly enabled, the URL is GitHub release
+    infrastructure for this repo, and a SHA-256 digest is supplied and
+    matches the downloaded file.
+    """
+    if not _ota_enabled():
+        print("[OTA] Disabled (set HELIOS_OTA_ENABLED=1 to enable).")
+        return
+    from urllib.parse import urlparse
+    host = (urlparse(url).hostname or "").lower()
+    if host not in ("github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"):
+        print(f"[OTA] Refusing non-GitHub download host: {host}")
+        return
+    if not expected_digest or not str(expected_digest).startswith("sha256:"):
+        print("[OTA] Refusing update without a SHA-256 digest.")
+        return
     try:
         from core.user_paths import get_user_data_dir
         update_dir = get_user_data_dir() / "updates"
@@ -86,6 +110,12 @@ def download_and_apply_update(url: str, ui_callback=None):
                         ui_callback(progress)
                         
         if setup_path.exists():
+            import hashlib
+            digest = hashlib.sha256(setup_path.read_bytes()).hexdigest()
+            if digest != str(expected_digest).removeprefix("sha256:").strip().lower():
+                print("[OTA] Digest mismatch; refusing to launch updater.")
+                setup_path.unlink(missing_ok=True)
+                return
             print(f"[OTA] Launching silent updater: {setup_path}")
             # Ensure DETACHED_PROCESS to survive sys.exit
             DETACHED_PROCESS = 0x00000008

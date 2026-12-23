@@ -25,9 +25,9 @@ class HeliosAiAccessibilityService : AccessibilityService() {
     }
     
     fun unlockPhone(pin: String): Boolean {
-        // Implementation of unlocking using Accessibility NodeInfo or Gestures
-        AgentStateStore.addLog("Unlocking phone with PIN...")
-        return true
+        // Not implemented: never report a false unlock success.
+        AgentStateStore.addLog("Unlock requested but not implemented.")
+        return false
     }
 
     fun dumpUiTree(): Map<String, Any> {
@@ -37,23 +37,29 @@ class HeliosAiAccessibilityService : AccessibilityService() {
             return mapOf("error" to "No active window")
         }
         val nodes = mutableListOf<Map<String, Any>>()
-        traverseNode(root, nodes)
+        traverseNode(root, nodes, ancestorIsPassword = false)
         return mapOf("nodes" to nodes)
     }
 
-    private fun traverseNode(node: AccessibilityNodeInfo, nodes: MutableList<Map<String, Any>>) {
+    private fun traverseNode(
+        node: AccessibilityNodeInfo,
+        nodes: MutableList<Map<String, Any>>,
+        ancestorIsPassword: Boolean,
+    ) {
+        val isPassword = ancestorIsPassword || node.isPassword
         if (node.isVisibleToUser) {
             val bounds = Rect()
             node.getBoundsInScreen(bounds)
             
             val nodeMap = mutableMapOf<String, Any>(
                 "class" to (node.className?.toString() ?: ""),
-                "text" to (node.text?.toString() ?: ""),
-                "content_description" to (node.contentDescription?.toString() ?: ""),
+                "text" to if (isPassword) "[redacted]" else (node.text?.toString() ?: ""),
+                "content_description" to if (isPassword) "[redacted]" else (node.contentDescription?.toString() ?: ""),
                 "bounds" to listOf(bounds.left, bounds.top, bounds.right, bounds.bottom),
                 "is_clickable" to node.isClickable,
                 "is_scrollable" to node.isScrollable,
-                "is_focused" to node.isFocused
+                "is_focused" to node.isFocused,
+                "is_password" to isPassword
             )
             nodes.add(nodeMap)
         }
@@ -61,7 +67,7 @@ class HeliosAiAccessibilityService : AccessibilityService() {
         for (i in 0 until node.childCount) {
             val child = node.getChild(i)
             if (child != null) {
-                traverseNode(child, nodes)
+                traverseNode(child, nodes, isPassword)
                 child.recycle()
             }
         }

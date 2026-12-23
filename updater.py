@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 
-REMOTE = "https://github.com/titechprabhasolutions/Helios-Ai---personal.git"
+REMOTE = "https://github.com/jasonmccray013/Helios-Ai.git"
 BRANCH = "main"
 
 
@@ -25,7 +25,7 @@ def _run_git(base_dir: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 def update_from_github(base_dir: Path) -> bool:
     """Update a clean Git checkout and return whether the app should restart."""
-    if os.environ.get("HELIOS-AI_SKIP_UPDATE") == "1":
+    if os.environ.get("HELIOS_SKIP_UPDATE") == "1" or os.environ.get("HELIOS-AI_SKIP_UPDATE") == "1":
         return False
 
     if not (base_dir / ".git").exists():
@@ -38,6 +38,9 @@ def update_from_github(base_dir: Path) -> bool:
     remote = _run_git(base_dir, "remote", "get-url", "origin")
     if remote.returncode != 0 or not remote.stdout.strip():
         _run_git(base_dir, "remote", "add", "origin", REMOTE)
+    elif "jasonmccray013/Helios-Ai" not in remote.stdout:
+        # Never pull code from an unexpected remote.
+        return False
 
     fetch = _run_git(base_dir, "fetch", "origin", BRANCH, "--quiet")
     if fetch.returncode != 0:

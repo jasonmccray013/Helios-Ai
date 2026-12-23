@@ -15,16 +15,16 @@ from PyQt6.QtGui import QFont, QColor
 
 
 def get_default_install_dir() -> str:
-    """Detect directory where Helios-Ai Evo is installed."""
+    """Detect directory where Helios-Ai is installed."""
     if hasattr(sys, '_MEIPASS'):
         # If running as compiled exe inside install folder
         exe_dir = os.path.dirname(os.path.abspath(sys.executable))
-        if os.path.exists(os.path.join(exe_dir, "Helios-AiEvo.exe")):
+        if os.path.exists(os.path.join(exe_dir, "Helios-Ai.exe")):
             return exe_dir
     script_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     # Check registry first
     try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Helios-AiEvo") as k:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Helios-Ai") as k:
             loc, _ = winreg.QueryValueEx(k, "InstallLocation")
             if loc and os.path.exists(loc):
                 return loc
@@ -32,7 +32,7 @@ def get_default_install_dir() -> str:
         pass
     
     # Check default localappdata location
-    candidate = os.path.join(os.environ.get('LOCALAPPDATA', os.environ.get('USERPROFILE', 'C:\\')), 'Helios-Ai_Evo')
+    candidate = os.path.join(os.environ.get('LOCALAPPDATA', os.environ.get('USERPROFILE', 'C:\\')), 'Helios-Ai')
     if os.path.exists(candidate):
         return candidate
     return script_dir
@@ -51,13 +51,13 @@ class UninstallThread(QThread):
 
     def run(self):
         try:
-            self.status.emit("Closing active Helios-Ai Evo instances...")
+            self.status.emit("Closing active Helios-Ai instances...")
             self.progress.emit(10)
             
             # Kill running processes
             try:
                 subprocess.run(
-                    ["taskkill", "/F", "/IM", "Helios-AiEvo.exe", "/T"],
+                    ["taskkill", "/F", "/IM", "Helios-Ai.exe", "/T"],
                     capture_output=True,
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
                 )
@@ -75,10 +75,10 @@ class UninstallThread(QThread):
                 startup = shell.SpecialFolders("Startup")
 
                 for sc in [
-                    os.path.join(desktop, "Helios-Ai Evo.lnk"),
-                    os.path.join(start_menu, "Helios-Ai Evo.lnk"),
-                    os.path.join(start_menu, "Uninstall Helios-Ai Evo.lnk"),
-                    os.path.join(startup, "Helios-Ai Evo.lnk")
+                    os.path.join(desktop, "Helios-Ai.lnk"),
+                    os.path.join(start_menu, "Helios-Ai.lnk"),
+                    os.path.join(start_menu, "Uninstall Helios-Ai.lnk"),
+                    os.path.join(startup, "Helios-Ai.lnk")
                 ]:
                     if os.path.exists(sc):
                         try:
@@ -92,7 +92,7 @@ class UninstallThread(QThread):
             self.status.emit("Unregistering from Windows Installed Apps...")
             self.progress.emit(55)
             try:
-                key_path = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Helios-AiEvo"
+                key_path = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Helios-Ai"
                 winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key_path)
             except Exception as e:
                 print(f"Registry unregister error: {e}")
@@ -128,7 +128,7 @@ class UninstallThread(QThread):
                 print(f"Failed to spawn detachment cleanup: {e}")
 
             self.progress.emit(100)
-            self.status.emit("Helios-Ai Evo was successfully removed!")
+            self.status.emit("Helios-Ai was successfully removed!")
             time.sleep(0.4)
             self.finished.emit()
 
@@ -139,7 +139,7 @@ class UninstallThread(QThread):
 class UninstallWizard(QWidget):
     def __init__(self, target_dir: str = None):
         super().__init__()
-        self.setWindowTitle("Helios-Ai Evo - Uninstall")
+        self.setWindowTitle("Helios-Ai - Uninstall")
         self.resize(680, 440)
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -238,7 +238,7 @@ class UninstallWizard(QWidget):
 
         # Title bar
         header_bar = QHBoxLayout()
-        logo_label = QLabel("⚡ HELIOS-AI EVO - UNINSTALLER")
+        logo_label = QLabel("⚡ HELIOS-AI HELIOS-AI - UNINSTALLER")
         logo_label.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
         logo_label.setStyleSheet("color: #f87171; letter-spacing: 2px;")
         header_bar.addWidget(logo_label)
@@ -280,13 +280,13 @@ class UninstallWizard(QWidget):
         lay.setContentsMargins(10, 10, 10, 10)
         lay.setSpacing(14)
 
-        title = QLabel("Uninstall Helios-Ai Evo")
+        title = QLabel("Uninstall Helios-Ai")
         title.setFont(QFont("Segoe UI", 18, QFont.Weight.Bold))
         title.setStyleSheet("color: #ffffff;")
         lay.addWidget(title)
 
         desc = QLabel(
-            "Are you sure you want to completely remove Helios-Ai Evo and all of its components "
+            "Are you sure you want to completely remove Helios-Ai and all of its components "
             "from your computer?"
         )
         desc.setFont(QFont("Segoe UI", 11))
@@ -336,12 +336,12 @@ class UninstallWizard(QWidget):
         lay.setContentsMargins(10, 10, 10, 10)
         lay.setSpacing(14)
 
-        title = QLabel("Uninstalling Helios-Ai Evo...")
+        title = QLabel("Uninstalling Helios-Ai...")
         title.setFont(QFont("Segoe UI", 18, QFont.Weight.Bold))
         title.setStyleSheet("color: #ffffff;")
         lay.addWidget(title)
 
-        subtitle = QLabel("Please wait while Helios-Ai Evo is removed from your system.")
+        subtitle = QLabel("Please wait while Helios-Ai is removed from your system.")
         subtitle.setFont(QFont("Segoe UI", 10))
         subtitle.setStyleSheet("color: #94a3b8;")
         lay.addWidget(subtitle)
@@ -374,7 +374,7 @@ class UninstallWizard(QWidget):
         lay.addWidget(title)
 
         desc = QLabel(
-            "Helios-Ai Evo has been successfully removed from your computer.\n"
+            "Helios-Ai has been successfully removed from your computer.\n"
             "All shortcuts, registry entries, and core files have been cleaned."
         )
         desc.setFont(QFont("Segoe UI", 11))

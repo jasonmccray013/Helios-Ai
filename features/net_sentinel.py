@@ -1,6 +1,6 @@
 """
 features/net_sentinel.py
-Hot-loaded dynamic feature for Helios-Ai Evo / Ultron: NetSentinel & Network Bridge.
+Hot-loaded dynamic feature for Helios-Ai / Ultron: NetSentinel & Network Bridge.
 """
 
 from typing import Any, Dict

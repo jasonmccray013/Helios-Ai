@@ -51,7 +51,37 @@ PROTECTED_CORE_FILES = {
     "requirements.txt",
     "version.txt",
     "install_wizard.py",
+    # Safeguards and entry points auto-heal must never rewrite:
+    "main.py",
+    "ui.py",
+    "confirm.py",
+    "skill_forge.py",
+    "skill_crucible.py",
+    "dynamic_registry.py",
+    "mcp_manager.py",
+    "learned_rules.py",
+    "updater.py",
+    "updater_ota.py",
+    "server.py",
+    "discord_bot.py",
+    "planner.py",
+    "executor.py",
 }
+
+# Repo-relative prefixes that are entirely off-limits to auto-heal.
+PROTECTED_PATH_PREFIXES = ("helios_ai_connect/", "dashboard/")
+
+
+def is_protected_path(path) -> bool:
+    """True if auto-heal must not patch or roll back this file."""
+    p = Path(path)
+    if p.name in PROTECTED_CORE_FILES:
+        return True
+    try:
+        rel = p.resolve().relative_to(BASE_DIR.resolve()).as_posix()
+    except Exception:
+        rel = p.as_posix()
+    return rel.startswith(PROTECTED_PATH_PREFIXES)
 
 
 # ── Terminal & Scope Context Helpers ───────────────────────────────────────
@@ -302,6 +332,8 @@ class SafetySandbox:
                 if entry.get("status") != "applied":
                     continue
                 target = Path(entry.get("target_file", ""))
+                if is_protected_path(target):
+                    return {"success": False, "message": f"'{target.name}' is protected; rollback refused."}
                 backup = Path(entry.get("backup_path", ""))
                 if not backup.exists() or not target.exists():
                     return {"success": False, "message": f"Backup file '{backup}' missing."}

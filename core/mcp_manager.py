@@ -67,8 +67,11 @@ class MCPServerInstance:
             cmd_resolved = shutil.which(self.command) or self.command
             full_cmd = [cmd_resolved] + [str(a) for a in self.args]
 
-            # Merge environment variables
-            merged_env = os.environ.copy()
+            # Minimal environment: never hand API keys / full os.environ to
+            # MCP subprocesses. Per-server "env" entries are added explicitly.
+            _keep = ("PATH", "SystemRoot", "TEMP", "TMP", "HOME", "USERPROFILE",
+                     "APPDATA", "LOCALAPPDATA", "LANG", "LC_ALL")
+            merged_env = {k: os.environ[k] for k in _keep if k in os.environ}
             merged_env.update({str(k): str(v) for k, v in self.env_vars.items()})
 
             try:
@@ -264,7 +267,8 @@ class UniversalMCPManager:
                 "mcpServers": {
                     "filesystem": {
                         "command": "npx",
-                        "args": ["-y", "@modelcontextprotocol/server-filesystem", str(Path.home() / "Desktop")]
+                        "args": ["-y", "@modelcontextprotocol/server-filesystem", str(Path.home() / "Desktop")],
+                        "disabled": True
                     }
                 }
             }
@@ -275,11 +279,10 @@ class UniversalMCPManager:
 
     def load_servers(self) -> None:
         """Loads and initializes all servers defined in mcp_servers.json (both user dir and workspace)."""
-        candidate_paths = [
-            MCP_CONFIG_FILE,
-            Path("config/mcp_servers.json").resolve(),
-            Path.cwd() / "mcp_servers.json"
-        ]
+        # Only the user config dir is trusted. A config in the current
+        # working directory could be dropped by any cloned/unzipped folder
+        # and must never auto-spawn servers.
+        candidate_paths = [MCP_CONFIG_FILE]
 
         merged_configs: Dict[str, Any] = {}
         for p in candidate_paths:
@@ -293,7 +296,8 @@ class UniversalMCPManager:
                     logger.error(f"[MCPManager] Error reading config from {p}: {e}")
 
         for name, cfg in merged_configs.items():
-            if cfg.get("disabled", False):
+            # Opt-in only: a server runs solely on explicit "disabled": false.
+            if cfg.get("disabled", True):
                 continue
             if name not in self._servers:
                 instance = MCPServerInstance(name, cfg)

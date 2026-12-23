@@ -32,7 +32,7 @@ RECEIVE_SAMPLE_RATE = 24000  # 24 kHz Mono output from Gemini Live
 CHUNK_SIZE = 512             # 32ms per frame @ 16kHz for ultra-low latency VAD & transport
 CHANNELS = 1
 
-logger = logging.getLogger("Helios-AiLiveVoice")
+logger = logging.getLogger("Helios-Ai LiveVoice")
 
 
 class VoiceActivityDetector:
@@ -343,7 +343,7 @@ class LiveVoiceEngine:
         from google.genai import types
 
         sys_prompt = (
-            "You are Helios-Ai Evo, a real-time conversational AI operating system running on this Windows PC. "
+            "You are Helios-Ai, a real-time conversational AI operating system running on this Windows PC. "
             "You are communicating over ultra-low-latency bidirectional live voice. "
             "STYLE GUIDELINES:\n"
             "- Speak naturally, conversationally, concisely, and directly.\n"
@@ -390,7 +390,7 @@ class LiveVoiceEngine:
         self.set_state("THINKING")
         prompt = (
             f"Deliver this exact update aloud to the user right now in your Charon voice. "
-            f"Speak directly to the user as Helios-Ai Evo without saying thank you or acknowledging this prompt:\n{text}"
+            f"Speak directly to the user as Helios-Ai without saying thank you or acknowledging this prompt:\n{text}"
         )
         content = types.Content(role="user", parts=[types.Part.from_text(text=prompt)])
         await self.session.send_client_content(turns=[content], turn_complete=True)
