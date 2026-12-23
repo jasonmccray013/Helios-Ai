@@ -5,12 +5,12 @@ plugins {
 }
 
 android {
-    namespace = "com.helios-ai.connect"
+    namespace = "com.heliosai.connect"
     compileSdk = 35
     buildToolsVersion = "35.0.0"
 
     defaultConfig {
-        applicationId = "com.helios-ai.connect"
+        applicationId = "com.heliosai.connect"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
@@ -46,6 +46,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.navigation:navigation-compose:2.8.2")
