@@ -471,7 +471,7 @@ class RemoteKeyOverlay(QWidget):
         title.setStyleSheet("color: #ffffff; background: transparent; border: none;")
         lay.addWidget(title)
 
-        subtitle = QLabel("Scan the QR code with your phone to remotely control Helios-Ai Evo.")
+        subtitle = QLabel("Scan the QR code with your phone to remotely control Helios-Ai.")
         subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
         subtitle.setWordWrap(True)
         subtitle.setFont(QFont("Segoe UI", 9))
@@ -627,7 +627,7 @@ class RemoteKeyOverlay(QWidget):
         self._qr_label.setText("OK")
         self._qr_label.setFont(QFont("Segoe UI", 34, QFont.Weight.Black))
         self._qr_label.setStyleSheet("color: #37ff5f; background: #041006; border-radius: 12px;")
-        self._timer_lbl.setText("Phone connected. Helios-Ai Evo remote is ready.")
+        self._timer_lbl.setText("Phone connected. Helios-Ai remote is ready.")
 
     def _refresh_key(self):
         if not self._on_new_key:
@@ -2171,7 +2171,7 @@ class GestureCameraPreview(QFrame):
                     candidate_dirs = [
                         BASE_DIR / "config" / "models",
                         Path(__file__).resolve().parent / "config" / "models",
-                        BASE_DIR / "dist" / "Helios-AiEvo" / "_internal" / "config" / "models",
+                        BASE_DIR / "dist" / "Helios-Ai" / "_internal" / "config" / "models",
                     ]
                     if hasattr(sys, "_MEIPASS"):
                         candidate_dirs.append(Path(sys._MEIPASS) / "config" / "models")
@@ -2648,7 +2648,7 @@ class TaskCard(QFrame):
         self._command_lbl.setStyleSheet(f"color: {C.WHITE}; background: transparent;")
         lay.addWidget(self._command_lbl)
 
-        self._plan_lbl = QLabel("Plan: Helios-Ai Evo will generate a task plan after you send a command.")
+        self._plan_lbl = QLabel("Plan: Helios-Ai will generate a task plan after you send a command.")
         self._plan_lbl.setWordWrap(True)
         self._plan_lbl.setFont(QFont("Segoe UI", 9))
         self._plan_lbl.setStyleSheet(f"color: {C.TEXT_MED}; background: transparent;")
@@ -2700,7 +2700,7 @@ class TaskCard(QFrame):
         self._title.setText(title)
         self._status_lbl.setText(desc)
         self._output_lbl.setText(desc)
-        self._plan_lbl.setText("Plan: Helios-Ai Evo will generate a task plan after you send a command.")
+        self._plan_lbl.setText("Plan: Helios-Ai will generate a task plan after you send a command.")
         self._command_lbl.setText("Command: waiting for input")
         self._pct.setText(f"{percent}%")
         self._bar.setValue(max(0, min(100, percent)))
@@ -2769,7 +2769,7 @@ class TaskCard(QFrame):
         self._workspace_locked = False
         self._title.setText("Ready")
         self._command_lbl.setText("Command: waiting for input")
-        self._plan_lbl.setText("Plan: Helios-Ai Evo will generate a task plan after you send a command.")
+        self._plan_lbl.setText("Plan: Helios-Ai will generate a task plan after you send a command.")
         self._status_lbl.setText("Status: Idle")
         self._output_lbl.setText("Output: Ready to work.")
         self._pct.setText("0%")
@@ -3160,7 +3160,7 @@ class ChatBubble(QFrame):
         if role == "assistant":
             avatar = _framed_logo(24, 24, bg="rgba(12,14,20,245)", border="rgba(0, 229, 255,0.50)", radius=12, inset=4)
             head.addWidget(avatar)
-            name_lbl = QLabel(name or "Helios-Ai Evo")
+            name_lbl = QLabel(name or "Helios-Ai")
             name_lbl.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
             name_lbl.setStyleSheet("color: #ffffff; background: transparent;")
             head.addWidget(name_lbl)
@@ -3378,7 +3378,7 @@ class ConversationFeed(QScrollArea):
         lay = QVBoxLayout(frame)
         lay.setContentsMargins(14, 12, 14, 12)
         lay.setSpacing(10)
-        title = QLabel("Try asking Helios-Ai Evo")
+        title = QLabel("Try asking Helios-Ai")
         title.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
         title.setStyleSheet("color: #ffffff; background: transparent;")
         subtitle = QLabel("Create a presentation, analyze a screen, build a website, organize files, or run browser automation.")
@@ -3491,10 +3491,10 @@ class ConversationFeed(QScrollArea):
             attachments = msg.get("attachments") or []
             name = {
                 "user": "You",
-                "assistant": "Helios-Ai Evo",
+                "assistant": "Helios-Ai",
                 "system": "System",
                 "file": "Files",
-            }.get(role, "Helios-Ai Evo")
+            }.get(role, "Helios-Ai")
             self.add_message(role, name, content, stamp, attachments=attachments, animate=False)
         self._sync_empty_state()
         QTimer.singleShot(0, self.scroll_to_bottom)
@@ -3687,7 +3687,7 @@ class WorkspaceSidebar(QWidget):
 
         header = QHBoxLayout()
         header.setSpacing(10)
-        self._title = QLabel("HELIOS-AI EVO WORKSPACE")
+        self._title = QLabel("HELIOS-AI HELIOS-AI WORKSPACE")
         self._title.setFont(QFont("Segoe UI", 12, QFont.Weight.Bold))
         self._title.setStyleSheet("color: #FFFFFF; background: transparent; letter-spacing: 1px;")
         header.addWidget(self._title)
@@ -3850,7 +3850,7 @@ class WorkspaceSidebar(QWidget):
         input_row.addWidget(self._attach_btn)
 
         self._input = QLineEdit()
-        self._input.setPlaceholderText("Message Helios-Ai Evo...")
+        self._input.setPlaceholderText("Message Helios-Ai...")
         self._input.setFont(QFont("Segoe UI", 10))
         self._input.setStyleSheet(
             f"QLineEdit {{ background: transparent; color: {C.WHITE}; border: none; padding: 2px 4px; selection-background-color: rgba(0, 229, 255, 0.25); }}"
@@ -4183,7 +4183,7 @@ class WorkspaceSidebar(QWidget):
         if not raw:
             return
         low = raw.lower()
-        if low.startswith(("you:", "helios-ai evo:")):
+        if low.startswith(("you:", "helios-ai:")):
             return
         if low.startswith("sys:"):
             self.record_chat_event({"role": "system", "text": raw.split(":", 1)[1].strip(), "source": "local"})
@@ -4213,7 +4213,7 @@ class WorkspaceSidebar(QWidget):
             memories = self._store.search_memories(text)
             self._show_memory_banner(memories)
         elif role == "assistant":
-            self._feed.add_message("assistant", "Helios-Ai Evo", text, _fmt_time_stamp(stamp), attachments=attachments, animate=True)
+            self._feed.add_message("assistant", "Helios-Ai", text, _fmt_time_stamp(stamp), attachments=attachments, animate=True)
             self._hide_memory_banner()
         elif role == "system":
             self._feed.add_message("system", "System", text, _fmt_time_stamp(stamp), attachments=attachments, event_type=text)
@@ -4439,7 +4439,7 @@ class InlineChatWorkspace(QFrame):
         input_row.addWidget(self._attach_btn)
 
         self._input = QLineEdit()
-        self._input.setPlaceholderText("Message Helios-Ai Evo...")
+        self._input.setPlaceholderText("Message Helios-Ai...")
         self._input.setFont(QFont("Segoe UI", 10))
         self._input.setStyleSheet(
             f"QLineEdit {{ background: transparent; color: {C.WHITE}; border: none; padding: 0 4px; selection-background-color: rgba(0, 229, 255, 0.25); }}"
@@ -4473,7 +4473,7 @@ class InlineChatWorkspace(QFrame):
 
         footer = QHBoxLayout()
         footer.setContentsMargins(4, 2, 4, 2)
-        self._footer_status = QLabel("Helios-Ai Evo is ready")
+        self._footer_status = QLabel("Helios-Ai is ready")
         self._footer_status.setFont(QFont("Segoe UI", 8))
         self._footer_status.setStyleSheet("color: rgba(255, 255, 255, 0.55); background: transparent;")
         footer.addWidget(self._footer_status)
@@ -4490,12 +4490,12 @@ class InlineChatWorkspace(QFrame):
         if hasattr(self, "_footer_status") and self._footer_status:
             status_text = {
                 "listening": "Listening to your voice...",
-                "speaking": "Helios-Ai Evo is speaking...",
+                "speaking": "Helios-Ai is speaking...",
                 "thinking": "Synthesizing response...",
                 "executing": "Executing task...",
                 "working": "Processing request...",
                 "muted": "Microphone muted",
-            }.get((state or "").lower(), "Helios-Ai Evo is ready")
+            }.get((state or "").lower(), "Helios-Ai is ready")
             self._footer_status.setText(status_text)
 
     def _build_history_tab(self) -> QWidget:
@@ -4620,7 +4620,7 @@ class InlineChatWorkspace(QFrame):
             self._show_memories(self._store.search_memories(text))
         elif role == "assistant":
             self._store.record_chat("assistant", text, conversation_id=convo_id, attachments=attachments)
-            self._feed.add_message("assistant", "Helios-Ai Evo", text, stamp, attachments=attachments)
+            self._feed.add_message("assistant", "Helios-Ai", text, stamp, attachments=attachments)
             self._hide_memories()
         elif role == "system":
             self._store.record_chat("system", text, conversation_id=convo_id, attachments=attachments)
@@ -4637,7 +4637,7 @@ class InlineChatWorkspace(QFrame):
         low = raw.lower()
         if low.startswith("you:"):
             self.record_chat_event({"role": "user", "text": raw.split(":", 1)[1].strip()})
-        elif low.startswith("helios-ai evo:"):
+        elif low.startswith("helios-ai:"):
             self.record_chat_event({"role": "assistant", "text": raw.split(":", 1)[1].strip()})
         elif low.startswith("sys:"):
             self.record_chat_event({"role": "system", "text": raw.split(":", 1)[1].strip()})
@@ -4748,7 +4748,7 @@ class LauncherControlPanel(QDialog):
         lay.setContentsMargins(18, 16, 18, 16)
         lay.setSpacing(10)
 
-        title = QLabel("HELIOS-AI EVO CONTROL")
+        title = QLabel("HELIOS-AI HELIOS-AI CONTROL")
         title.setFont(QFont("Segoe UI", 13, QFont.Weight.Bold))
         title.setStyleSheet("color: #FFFFFF; background: transparent; letter-spacing: 1px;")
         lay.addWidget(title)
@@ -4790,8 +4790,8 @@ class LauncherControlPanel(QDialog):
         self._startup_btn = mk_btn("Show Workspace On Startup", checkable=True, checked=bool(startup_workspace))
         self._show_icon_btn = mk_btn("Show Floating Icon")
         self._hide_icon_btn = mk_btn("Hide Floating Icon")
-        self._restart_btn = mk_btn("Restart Helios-Ai Evo")
-        self._quit_btn = mk_btn("Quit Helios-Ai Evo")
+        self._restart_btn = mk_btn("Restart Helios-Ai")
+        self._quit_btn = mk_btn("Quit Helios-Ai")
         self._open_app_btn = mk_btn("Open App")
         self._open_dev_btn = mk_btn("Open Developer Mode")
 
@@ -4834,7 +4834,7 @@ class LauncherControlPanel(QDialog):
         flay = QVBoxLayout(frame)
         flay.setContentsMargins(18, 16, 18, 16)
         flay.setSpacing(10)
-        lbl = QLabel("Hide Helios-Ai Evo icon?")
+        lbl = QLabel("Hide Helios-Ai icon?")
         lbl.setStyleSheet("color: #FFFFFF; background: transparent; font: 700 11pt 'Segoe UI';")
         sub = QLabel("You can restore it from the system tray.")
         sub.setStyleSheet("color: rgba(255,255,255,0.65); background: transparent;")
@@ -5708,10 +5708,10 @@ class LogWidget(QScrollArea):
         tl = raw.lower()
         if tl.startswith("you:"):
             return "user", "You", raw[4:].strip()
-        if tl.startswith("helios-ai evo:"):
-            return "assistant", "Helios-Ai Evo", raw[len("Helios-Ai Evo:"):].strip()
-        if tl.startswith("helios-ai evo:"):
-            return "assistant", "Helios-Ai Evo", raw[len("Helios-Ai Evo:"):].strip()
+        if tl.startswith("helios-ai:"):
+            return "assistant", "Helios-Ai", raw[len("Helios-Ai:"):].strip()
+        if tl.startswith("helios-ai:"):
+            return "assistant", "Helios-Ai", raw[len("Helios-Ai:"):].strip()
         if tl.startswith("file:"):
             return "file", "File", raw[5:].strip()
         if tl.startswith("err:"):
@@ -5816,7 +5816,7 @@ class FileDropZone(QWidget):
 
     def _browse(self):
         path, _ = QFileDialog.getOpenFileName(
-            self, "Select a file for Helios-Ai Evo", str(Path.home()),
+            self, "Select a file for Helios-Ai", str(Path.home()),
             "All Files (*.*);;"
             "Images (*.jpg *.jpeg *.png *.gif *.webp *.bmp *.svg);;"
             "Documents (*.pdf *.docx *.txt *.md *.pptx);;"
@@ -6133,7 +6133,7 @@ class SetupOverlay(QWidget):
 
     def _save_identity_and_next(self):
         identity.set_assistant_name(self._inp_ast.text().strip() or "Helios-Ai")
-        identity.set_application_name(self._inp_app.text().strip() or "Helios-Ai Evo")
+        identity.set_application_name(self._inp_app.text().strip() or "Helios-Ai")
         self._stack.setCurrentIndex(2)
 
     # ── STAGE 1.2: Owner Profile ────────────────────────────────
@@ -6506,10 +6506,10 @@ class SetupOverlay(QWidget):
         intro_lay.setSpacing(12)
 
         self._intro_lines = []
-        for txt in ["Identity confirmed.", "Hello.", "I'm Helios-Ai Evo.", "Ready whenever you are."]:
+        for txt in ["Identity confirmed.", "Hello.", "I'm Helios-Ai.", "Ready whenever you are."]:
             lbl = QLabel(txt)
             lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            if txt == "I'm Helios-Ai Evo.":
+            if txt == "I'm Helios-Ai.":
                 lbl.setFont(QFont("Segoe UI", 24, QFont.Weight.Bold))
                 lbl.setStyleSheet("color: #00e5ff; background: transparent; border: none;")
             else:
@@ -6521,7 +6521,7 @@ class SetupOverlay(QWidget):
 
         intro_lay.addSpacing(20)
 
-        self._launch_btn = QPushButton("Launch Helios-Ai Evo →")
+        self._launch_btn = QPushButton("Launch Helios-Ai →")
         self._launch_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._launch_btn.setFixedSize(220, 48)
         self._launch_btn.setFont(QFont("Segoe UI", 12, QFont.Weight.Bold))
@@ -6868,7 +6868,7 @@ class SetupOverlay(QWidget):
         self._show_intro_final()
 
     def _show_intro_final(self):
-        """Show the Helios-Ai Evo intro sequence."""
+        """Show the Helios-Ai intro sequence."""
         page = self._stack.widget(6)
         lay = page.layout()
         self._intro_widget.setParent(None)
@@ -7105,7 +7105,7 @@ class CommandBar(QWidget):
         lay.setContentsMargins(6, 4, 6, 4)
         lay.setSpacing(6)
 
-        # Helios-Ai Evo mini logo
+        # Helios-Ai mini logo
         logo_frame = QFrame()
         logo_frame.setFixedSize(32, 32)
         logo_frame.setStyleSheet("""
@@ -7117,7 +7117,7 @@ class CommandBar(QWidget):
         """)
         logo_lay = QVBoxLayout(logo_frame)
         logo_lay.setContentsMargins(0, 0, 0, 0)
-        logo_lbl = QLabel("\u092C\u094D\u0930")  # ब्र (short Hindi)
+        logo_lbl = QLabel("H")
         logo_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         logo_lbl.setFont(QFont("Nirmala UI", 9, QFont.Weight.Bold))
         logo_lbl.setStyleSheet("color: #00e5ff; background: transparent; border: none;")
@@ -7126,7 +7126,7 @@ class CommandBar(QWidget):
 
         # Input field
         self._input = QLineEdit()
-        self._input.setPlaceholderText("Tell Helios-Ai Evo what to do...")
+        self._input.setPlaceholderText("Tell Helios-Ai what to do...")
         self._input.setFont(QFont("Segoe UI", 9))
         self._input.setFixedHeight(32)
         self._input.setStyleSheet(f"""
@@ -7523,7 +7523,7 @@ class OmniCommandPalette(QDialog):
         hint.setStyleSheet("color: rgba(255, 255, 255, 0.35); background: transparent;")
         foot.addWidget(hint)
         foot.addStretch(1)
-        brand = QLabel("HELIOS-AI EVO OMNI-BAR")
+        brand = QLabel("HELIOS-AI HELIOS-AI OMNI-BAR")
         brand.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         brand.setStyleSheet("color: #00e5ff; background: transparent; letter-spacing: 1px;")
         foot.addWidget(brand)
@@ -7693,7 +7693,7 @@ class DeveloperModeDialog(QDialog):
         title.setStyleSheet(f"color: {C.PRI};")
         root.addWidget(title)
 
-        desc = QLabel("Pick a workspace folder Helios-Ai Evo should use when building websites or other workspace-based tasks.")
+        desc = QLabel("Pick a workspace folder Helios-Ai should use when building websites or other workspace-based tasks.")
         desc.setWordWrap(True)
         desc.setStyleSheet(f"color: {C.TEXT_DIM};")
         root.addWidget(desc)
@@ -8287,7 +8287,7 @@ class BootSequenceOverlay(QWidget):
                 p['x'] = p['orig_x'] + (cx - p['orig_x']) * ease
                 p['y'] = p['orig_y'] + (cy - 30.0 - p['orig_y']) * ease
 
-        # Phase 4 (2.5s to 3.2s): AI - EVO entrance with impact
+        # Phase 4 (2.5s to 3.2s): AI - HELIOS-AI entrance with impact
         if self._time >= 2.5 and not self._played_impact:
             self._played_impact = True
             try:
@@ -8457,15 +8457,15 @@ class BootSequenceOverlay(QWidget):
                 painter.drawText(rect_helios_ai, Qt.AlignmentFlag.AlignCenter, "HELIOS-AI")
 
             # -------------------------------------------------------------
-            # 4. DRAW "AI - EVO" WITH MAXIMUM IMPACT (>= 2.5s)
+            # 4. DRAW "AI - HELIOS-AI" WITH MAXIMUM IMPACT (>= 2.5s)
             # -------------------------------------------------------------
             if self._time >= 2.5:
-                evo_dt = self._time - 2.5
-                evo_alpha = int(255 * min(1.0, evo_dt / 0.08) * global_alpha)
+                intro_dt = self._time - 2.5
+                intro_alpha = int(255 * min(1.0, intro_dt / 0.08) * global_alpha)
 
                 slam_scale = 1.0
-                if evo_dt < 0.18:
-                    slam_t = evo_dt / 0.18
+                if intro_dt < 0.18:
+                    slam_t = intro_dt / 0.18
                     slam_scale = 1.5 - (0.5 * math.sin(slam_t * math.pi * 0.5))
 
                 painter.save()
@@ -8476,28 +8476,28 @@ class BootSequenceOverlay(QWidget):
                 badge_h = 44.0
                 badge_rect = QRectF(-badge_w / 2.0, -badge_h / 2.0, badge_w, badge_h)
 
-                painter.setPen(QPen(QColor(0, 240, 255, int(evo_alpha * 0.8)), 1.5))
-                painter.setBrush(QColor(0, 20, 35, int(evo_alpha * 0.55)))
+                painter.setPen(QPen(QColor(0, 240, 255, int(intro_alpha * 0.8)), 1.5))
+                painter.setBrush(QColor(0, 20, 35, int(intro_alpha * 0.55)))
                 painter.drawRoundedRect(badge_rect, 22.0, 22.0)
 
                 font_sub = QFont("Segoe UI", 18, QFont.Weight.Bold)
                 font_sub.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 4.0)
                 painter.setFont(font_sub)
 
-                painter.setPen(QColor(220, 230, 245, evo_alpha))
+                painter.setPen(QColor(220, 230, 245, intro_alpha))
                 painter.drawText(QRectF(-badge_w / 2.0, -badge_h / 2.0, 125, badge_h), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, "AI - ")
 
-                font_evo = QFont("Segoe UI", 20, QFont.Weight.Black)
-                font_evo.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 5.0)
-                painter.setFont(font_evo)
+                font_intro = QFont("Segoe UI", 20, QFont.Weight.Black)
+                font_intro.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 5.0)
+                painter.setFont(font_intro)
 
-                evo_glow = QColor(0, 240, 255, int(evo_alpha * 0.6))
-                painter.setPen(evo_glow)
+                intro_glow = QColor(0, 240, 255, int(intro_alpha * 0.6))
+                painter.setPen(intro_glow)
                 for ox, oy in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
-                    painter.drawText(QRectF(-badge_w / 2.0 + 130, -badge_h / 2.0, 115, badge_h).translated(ox, oy), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, "EVO")
+                    painter.drawText(QRectF(-badge_w / 2.0 + 130, -badge_h / 2.0, 115, badge_h).translated(ox, oy), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, "HELIOS-AI")
 
-                painter.setPen(QColor(0, 240, 255, evo_alpha))
-                painter.drawText(QRectF(-badge_w / 2.0 + 130, -badge_h / 2.0, 115, badge_h), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, "EVO")
+                painter.setPen(QColor(0, 240, 255, intro_alpha))
+                painter.drawText(QRectF(-badge_w / 2.0 + 130, -badge_h / 2.0, 115, badge_h), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, "HELIOS-AI")
 
                 painter.restore()
 
@@ -9010,7 +9010,7 @@ class MeetingOverlay(QWidget):
         self._speech.setStyleSheet(f"color: {C.WHITE}; background: transparent;")
         lay.addWidget(self._speech)
 
-        self._answer = QLabel("Helios-Ai Evo will show the live answer here.")
+        self._answer = QLabel("Helios-Ai will show the live answer here.")
         self._answer.setWordWrap(True)
         self._answer.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
         self._answer.setStyleSheet(f"color: {C.WHITE}; background: transparent;")
@@ -9276,16 +9276,16 @@ class FloatingLauncher(QWidget):
                 painter.setBrush(QBrush(QColor(head_c.red(), head_c.green(), head_c.blue(), head_alpha)))
                 painter.drawEllipse(QPointF(hx, hy), 1.6, 1.6)
 
-        # ── 6. Emblem: Hindi "ब्रह्मा" + Status Dot with Parallax ──
+        # ── 6. Emblem: Helios "H" + Status Dot with Parallax ──
         text_alpha = min(255, int((215 + breath * 40) * hover_boost))
         painter.setPen(QPen(QColor(0, 0, 0, 180)))
         painter.setFont(QFont("Nirmala UI", 11, QFont.Weight.Bold))
-        painter.drawText(QRectF(cx - 21.0 + gx, cy - 13.0 + gy, 44.0, 22.0), Qt.AlignmentFlag.AlignCenter, "\u092C\u094D\u0930\u0939\u094D\u092E\u093E")
+        painter.drawText(QRectF(cx - 21.0 + gx, cy - 13.0 + gy, 44.0, 22.0), Qt.AlignmentFlag.AlignCenter, "H")
 
         # Crisp glowing text
         painter.setPen(QPen(QColor(ar, ag, ab, text_alpha)))
         painter.setFont(QFont("Nirmala UI", 11, QFont.Weight.Bold))
-        painter.drawText(QRectF(cx - 22.0 + gx, cy - 14.0 + gy, 44.0, 22.0), Qt.AlignmentFlag.AlignCenter, "\u092C\u094D\u0930\u0939\u094D\u092E\u093E")
+        painter.drawText(QRectF(cx - 22.0 + gx, cy - 14.0 + gy, 44.0, 22.0), Qt.AlignmentFlag.AlignCenter, "H")
 
         # Tiny breathing status beacon directly below text
         dot_alpha = min(255, int((150 + breath * 105) * hover_boost))
@@ -9340,7 +9340,7 @@ class FloatingLauncher(QWidget):
 
     def _apply_state_style(self):
         self.setToolTip(
-            f"Helios-Ai Evo ({self._status_line})\n"
+            f"Helios-Ai ({self._status_line})\n"
             "• Single-click: Chat Workspace\n"
             "• Double-click: Open Full App\n"
             "• Drag: Move (Spring Snap)"
@@ -9374,7 +9374,7 @@ class FloatingLauncher(QWidget):
             }}
         """)
 
-        open_full = QAction("Open Helios-Ai Evo (Full App)", self)
+        open_full = QAction("Open Helios-Ai (Full App)", self)
         open_full.triggered.connect(lambda: self.action_requested.emit("open_app"))
         menu.addAction(open_full)
 
@@ -9590,7 +9590,7 @@ class MainWindow(QMainWindow):
         self.setWindowFlag(Qt.WindowType.Tool, False)
         self.setWindowFlag(Qt.WindowType.Window, True)
         self.setWindowIcon(self._make_window_icon())
-        self.setWindowTitle("Helios-Ai Evo")
+        self.setWindowTitle("Helios-Ai")
         self.setMinimumSize(_MIN_W, _MIN_H)
         self.resize(_DEFAULT_W, _DEFAULT_H)
 
@@ -10025,10 +10025,10 @@ class MainWindow(QMainWindow):
                 winreg.KEY_READ | winreg.KEY_WRITE,
             ) as key:
                 try:
-                    value, _ = winreg.QueryValueEx(key, "Helios-Ai Evo")
+                    value, _ = winreg.QueryValueEx(key, "Helios-Ai")
                     run_value = _startup_run_value()
                     if value != run_value:
-                        winreg.SetValueEx(key, "Helios-Ai Evo", 0, winreg.REG_SZ, run_value)
+                        winreg.SetValueEx(key, "Helios-Ai", 0, winreg.REG_SZ, run_value)
                     return bool(value)
                 except FileNotFoundError:
                     return False
@@ -10042,10 +10042,10 @@ class MainWindow(QMainWindow):
         try:
             with winreg.CreateKey(winreg.HKEY_CURRENT_USER, _startup_registry_key()) as key:
                 if enabled:
-                    winreg.SetValueEx(key, "Helios-Ai Evo", 0, winreg.REG_SZ, run_value)
+                    winreg.SetValueEx(key, "Helios-Ai", 0, winreg.REG_SZ, run_value)
                 else:
                     try:
-                        winreg.DeleteValue(key, "Helios-Ai Evo")
+                        winreg.DeleteValue(key, "Helios-Ai")
                     except FileNotFoundError:
                         pass
             return True
@@ -10335,7 +10335,7 @@ class MainWindow(QMainWindow):
 
     def _browse_attachment(self):
         path, _ = QFileDialog.getOpenFileName(
-            self, "Attach a file to Helios-Ai Evo", str(Path.home()),
+            self, "Attach a file to Helios-Ai", str(Path.home()),
             "All Files (*.*);;"
             "Images (*.jpg *.jpeg *.png *.gif *.webp *.bmp *.svg);;"
             "Documents (*.pdf *.docx *.txt *.md *.pptx);;"
@@ -10441,7 +10441,7 @@ class MainWindow(QMainWindow):
                     self.on_chat_event({"role": "user", "text": user_msg, "source": source})
                 except Exception:
                     pass
-        if hasattr(self, "_result_card") and low.startswith("helios-ai evo:"):
+        if hasattr(self, "_result_card") and low.startswith("helios-ai:"):
             reply = raw.split(":", 1)[1].strip()
             self._result_card.set_body(reply[:80] + ("…" if len(reply) > 80 else ""))
             self._result_card.hide()
@@ -10722,7 +10722,7 @@ class MainWindow(QMainWindow):
             self._call_screening_dialog.close()
 
         dialog = QDialog(self)
-        dialog.setWindowTitle("Helios-Ai Evo Call Screening")
+        dialog.setWindowTitle("Helios-Ai Call Screening")
         dialog.setModal(False)
         dialog.setMinimumWidth(380)
         layout = QVBoxLayout(dialog)
@@ -10866,7 +10866,7 @@ class MainWindow(QMainWindow):
     def notify_phone_connected(self):
         if self._remote_overlay is not None:
             self._remote_overlay.mark_connected()
-        self._log_sig.emit("SYS: Phone connected to Helios-Ai Evo remote.")
+        self._log_sig.emit("SYS: Phone connected to Helios-Ai remote.")
 
     def mouseMoveEvent(self, event):
         super().mouseMoveEvent(event)
@@ -10972,7 +10972,7 @@ class MainWindow(QMainWindow):
             if hasattr(self, "_desktop_sub_text") and self._desktop_sub_text:
                 self._desktop_sub_text.setText("Listening for voice commands... (say 'Open Chrome' or ask anything)")
             if hasattr(self, "_input") and self._input and not self._input.hasFocus() and not self._input.text():
-                self._input.setPlaceholderText("Ask Helios-Ai Evo anything... (or say \"Open Chrome\")")
+                self._input.setPlaceholderText("Ask Helios-Ai anything... (or say \"Open Chrome\")")
         except Exception:
             pass
 
@@ -11060,7 +11060,7 @@ class MainWindow(QMainWindow):
         if hasattr(self, "_input"):
             ph_map = {
                 "LISTENING": "Listening... (or type your command)",
-                "SPEAKING": "Helios-Ai Evo is responding...",
+                "SPEAKING": "Helios-Ai is responding...",
                 "THINKING": "Helios-Ai is thinking...",
                 "PROCESSING": "Processing request...",
                 "EXECUTING": "Executing action...",
@@ -11068,7 +11068,7 @@ class MainWindow(QMainWindow):
                 "MUTED": "Microphone muted — type command here...",
                 "SCANNING": "Scanning display...",
             }
-            self._input.setPlaceholderText(ph_map.get(state, "Ask Helios-Ai Evo anything..."))
+            self._input.setPlaceholderText(ph_map.get(state, "Ask Helios-Ai anything..."))
 
         # Update chat workspace footer status
         if hasattr(self, "_inline_workspace") and hasattr(self._inline_workspace, "_footer_status"):
@@ -11082,7 +11082,7 @@ class MainWindow(QMainWindow):
                 "MUTED": "● Voice input muted",
                 "SCANNING": "● Vision system active",
             }
-            self._inline_workspace._footer_status.setText(foot_map.get(state, "Helios-Ai Evo is online"))
+            self._inline_workspace._footer_status.setText(foot_map.get(state, "Helios-Ai is online"))
 
         if hasattr(self, "_status_chip"):
             chip_text = {
@@ -11108,13 +11108,13 @@ class MainWindow(QMainWindow):
             )
         if hasattr(self, "_task_card"):
             if state in ("THINKING", "PROCESSING", "EXECUTING", "WORKING"):
-                self._task_card.set_task("Working on it...", "Helios-Ai Evo is processing your request.", 72)
+                self._task_card.set_task("Working on it...", "Helios-Ai is processing your request.", 72)
             elif state == "SPEAKING":
-                self._task_card.set_task("Responding...", "Helios-Ai Evo is speaking now.", 100)
+                self._task_card.set_task("Responding...", "Helios-Ai is speaking now.", 100)
             elif state == "MUTED":
                 self._task_card.set_task("Microphone muted", "Voice input is paused.", 0)
             else:
-                self._task_card.set_task("Ready", "Helios-Ai Evo is idle and ready.", 0)
+                self._task_card.set_task("Ready", "Helios-Ai is idle and ready.", 0)
         if hasattr(self, "_result_card"):
             if state in ("THINKING", "PROCESSING", "EXECUTING", "WORKING"):
                 self._result_card.set_body("Action pending")
@@ -11366,7 +11366,7 @@ class MainWindow(QMainWindow):
                 self._floating_gesture_card.show()
             self.showNormal()
             self._apply_state("LISTENING")
-            self._log.append_log(f"SYS: Initialised. OS={os_name.upper()}. Helios-Ai Evo online.")
+            self._log.append_log(f"SYS: Initialised. OS={os_name.upper()}. Helios-Ai online.")
         except Exception as e:
             self._log.append_log(f"ERR: setup failed: {e}")
             traceback.print_exc()
@@ -11625,7 +11625,7 @@ class MainWindow(QMainWindow):
         row.setSpacing(12)
 
         self._input = QLineEdit()
-        self._input.setPlaceholderText("Ask Helios-Ai Evo anything...")
+        self._input.setPlaceholderText("Ask Helios-Ai anything...")
         self._input.setFont(QFont("Segoe UI", 10))
         self._input.setFixedHeight(50)
         self._input.setStyleSheet(f"""
@@ -11789,7 +11789,7 @@ class SystemConnectivitySidebar(QFrame):
         self._quick_actions = QVBoxLayout()
         self._quick_actions.setSpacing(10)
         lay.addLayout(self._quick_actions)
-        self._mk_quick_action("Γå╗ Restart Helios-Ai Evo", QStyle.StandardPixmap.SP_BrowserReload, self._restart)
+        self._mk_quick_action("Γå╗ Restart Helios-Ai", QStyle.StandardPixmap.SP_BrowserReload, self._restart)
         self._mk_quick_action("Γƒ│ Reload Configuration", QStyle.StandardPixmap.SP_BrowserReload, self._reload)
         self._mk_quick_action("≡ƒôü Open Data Folder", QStyle.StandardPixmap.SP_DirOpenIcon, self._open_data_folder)
         self._mk_quick_action("≡ƒôä View Logs", QStyle.StandardPixmap.SP_FileDialogDetailedView, self._view_logs)
@@ -11888,7 +11888,7 @@ class SettingsHubPage(QWidget):
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(title)
 
-        subtitle = QLabel("Select a section below to configure your Helios-Ai Evo environment.")
+        subtitle = QLabel("Select a section below to configure your Helios-Ai environment.")
         subtitle.setFont(QFont("Segoe UI", 12))
         subtitle.setStyleSheet(f"color: {C.TEXT_DIM};")
         subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -11899,7 +11899,7 @@ class SettingsHubPage(QWidget):
         cards_lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         cards_data = [
-            ("Helios-Ai Evo Home", "Configure smart home integrations", "🏠", 1),
+            ("Helios-Ai Home", "Configure smart home integrations", "🏠", 1),
             ("Devices", "Manage and control connected hardware", "🔌", 2),
             ("System & Connect", "Configure providers and api preferences", "⚙️", 3)
         ]
@@ -12294,7 +12294,7 @@ class SystemConnectivityPage(QWidget):
 
 
         # Instagram Connect
-        ig_card = self._card("Instagram Connect", "Connect your personal Instagram account to allow Helios-Ai Evo to manage your DMs.")
+        ig_card = self._card("Instagram Connect", "Connect your personal Instagram account to allow Helios-Ai to manage your DMs.")
         ig_lay = ig_card.layout()
 
         self._ig_status_lbl = QLabel("Status: Checking...")
@@ -12446,7 +12446,7 @@ class SystemConnectivityPage(QWidget):
         app_row = QHBoxLayout()
         app_row.addWidget(QLabel("Application Name"))
         self._set_app_name = QLineEdit(identity.get_application_name())
-        self._set_app_name.textChanged.connect(lambda t: identity.set_application_name(t.strip() or "Helios-Ai Evo"))
+        self._set_app_name.textChanged.connect(lambda t: identity.set_application_name(t.strip() or "Helios-Ai"))
         app_row.addWidget(self._set_app_name)
         ilay.addLayout(app_row)
 
@@ -12598,7 +12598,7 @@ class SystemConnectivityPage(QWidget):
         lay.addWidget(card)
 
         # Mobile connect
-        mobile = self._card("Mobile Connect", "Connect your phone and control Helios-Ai Evo remotely.")
+        mobile = self._card("Mobile Connect", "Connect your phone and control Helios-Ai remotely.")
         ml = mobile.layout()
         self._mobile_status = QLabel("Connection Status: Ready")
         self._mobile_phone = QLabel("Phone Name: Not connected")
@@ -12637,9 +12637,9 @@ class SystemConnectivityPage(QWidget):
         lay.addWidget(attention)
 
         # Startup
-        startup = self._card("Startup", "Use Helios-Ai Evo with Windows startup preferences.")
+        startup = self._card("Startup", "Use Helios-Ai with Windows startup preferences.")
         sl = startup.layout()
-        self._startup_launch_btn = self._mk_toggle("Launch Helios-Ai Evo when Windows starts", bool(self._load_app_settings().get("show_workspace_on_startup", False)), self._toggle_startup_from_page)
+        self._startup_launch_btn = self._mk_toggle("Launch Helios-Ai when Windows starts", bool(self._load_app_settings().get("show_workspace_on_startup", False)), self._toggle_startup_from_page)
         self._startup_minimized_btn = self._mk_toggle("Launch Minimized", bool(self._load_app_settings().get("launch_minimized", False)), self._toggle_launch_minimized)
         self._startup_updates_btn = self._mk_toggle("Check for updates on startup", bool(self._load_app_settings().get("check_updates_on_startup", True)), self._toggle_update_check)
         sl.addWidget(self._startup_launch_btn)
@@ -12648,7 +12648,7 @@ class SystemConnectivityPage(QWidget):
         lay.addWidget(startup)
 
         # Shortcuts & Pinning
-        shortcuts = self._card("Shortcuts & Pinning", "Create shortcuts and pin Helios-Ai Evo to your Windows system.")
+        shortcuts = self._card("Shortcuts & Pinning", "Create shortcuts and pin Helios-Ai to your Windows system.")
         shl = shortcuts.layout()
         
         btn_row = QHBoxLayout()
@@ -12665,7 +12665,7 @@ class SystemConnectivityPage(QWidget):
         lay.addWidget(shortcuts)
 
         # App Theme
-        theme_card = self._card("App Theme", "Select the primary color theme for Helios-Ai Evo.")
+        theme_card = self._card("App Theme", "Select the primary color theme for Helios-Ai.")
         tl = theme_card.layout()
         theme_row = QHBoxLayout()
         theme_row.addWidget(QLabel("Primary Color:"))
@@ -12713,7 +12713,7 @@ class SystemConnectivityPage(QWidget):
         al.addWidget(self._preview_progress)
         lay.addWidget(anim)
         # Discord bot
-        discord = self._card("Discord Bot", "Mirror Helios-Ai Evo between the app and your server.")
+        discord = self._card("Discord Bot", "Mirror Helios-Ai between the app and your server.")
         dl = discord.layout()
         self._discord_defaults = self._load_discord_settings()
         self._discord_status = QLabel("Bot Status: Offline")
@@ -12748,7 +12748,7 @@ class SystemConnectivityPage(QWidget):
         dl.addWidget(self._discord_msg)
         lay.addWidget(discord)
 
-        about = self._card("About Helios-Ai Evo", "Helios-Ai Evo information only.")
+        about = self._card("About Helios-Ai", "Helios-Ai information only.")
         ab = about.layout()
         about_grid = QGridLayout()
         about_grid.setHorizontalSpacing(22)
@@ -13639,7 +13639,7 @@ class SystemConnectivityPage(QWidget):
             "Steps to complete:\n"
             "1. Log in to Spotify in the browser window.\n"
             "2. Click 'Agree' to grant playback permissions.\n"
-            "3. Once redirected to callback, Helios-Ai Evo will automatically detect authorization!\n\n"
+            "3. Once redirected to callback, Helios-Ai will automatically detect authorization!\n\n"
             "⚠️ Important: In developer.spotify.com/dashboard -> Your App -> Settings -> ensure 'http://127.0.0.1:8888/callback' is added to Redirect URIs."
         )
 
@@ -13918,7 +13918,7 @@ class SystemConnectivityPage(QWidget):
         box = self._card("Quick Actions", "")
         lay = box.layout()
         actions = [
-            ("Restart Helios-Ai Evo", QStyle.StandardPixmap.SP_BrowserReload, self._restart_app),
+            ("Restart Helios-Ai", QStyle.StandardPixmap.SP_BrowserReload, self._restart_app),
             ("Reload Configuration", QStyle.StandardPixmap.SP_BrowserReload, self._reload_config),
             ("Open Data Folder", QStyle.StandardPixmap.SP_DirOpenIcon, self._open_data_folder),
             ("View Logs", QStyle.StandardPixmap.SP_FileDialogDetailedView, self._view_logs),
@@ -14178,7 +14178,7 @@ class SystemConnectivityPage(QWidget):
             self._ctrl()._win._start_discord_bot()
             self._ctrl()._win._stop_discord_bot()
             self._discord_status.setText("Bot Status: Test sent")
-            self._discord_msg.setText("Connected as Helios-Ai Evo#9649" if self._discord_token.text().strip() else "Bot Offline")
+            self._discord_msg.setText("Connected as Helios-Ai#9649" if self._discord_token.text().strip() else "Bot Offline")
 
     def _restart_discord_from_page(self):
         if self._ctrl() and hasattr(self._ctrl(), "_win"):
@@ -14285,7 +14285,7 @@ class SystemConnectivityPage(QWidget):
         token = (discord.get("bot_token") or "").strip()
         if enabled and token:
             self._discord_status.setText("Bot Status: Online")
-            self._discord_msg.setText("Connected as Helios-Ai Evo#9649")
+            self._discord_msg.setText("Connected as Helios-Ai#9649")
         elif token:
             self._discord_status.setText("Bot Status: Offline")
             self._discord_msg.setText("Bot Offline")
@@ -14342,7 +14342,7 @@ class SystemConnectivityPage(QWidget):
                 desktop_dir = Path(os.path.expanduser("~")) / "Desktop"
                 
             desktop_dir.mkdir(parents=True, exist_ok=True)
-            shortcut_path = desktop_dir / "Helios-Ai Evo - Premium.lnk"
+            shortcut_path = desktop_dir / "Helios-Ai - Premium.lnk"
             
             # Base variables
             base_dir = Path(os.path.abspath("."))
@@ -14372,7 +14372,7 @@ class SystemConnectivityPage(QWidget):
                 f"$Shortcut.Arguments = '{_ps_escape(shortcut_args)}'",
                 f"$Shortcut.WorkingDirectory = '{_ps_escape(str(base_dir))}'",
                 "$Shortcut.WindowStyle = 7",
-                "$Shortcut.Description = 'Launch Helios-Ai Evo - Premium'",
+                "$Shortcut.Description = 'Launch Helios-Ai - Premium'",
                 f"if ('{_ps_escape(icon_value)}') {{ $Shortcut.IconLocation = '{_ps_escape(icon_value)},0' }}",
                 "$Shortcut.Save()",
             ])
@@ -14432,9 +14432,9 @@ class SystemConnectivityPage(QWidget):
             )
             
             if res.returncode == 0:
-                return True, "Helios-Ai Evo has been pinned to your Taskbar!"
+                return True, "Helios-Ai has been pinned to your Taskbar!"
             else:
-                return False, "Windows restricts programmatic taskbar pinning. Please right-click the 'Helios-Ai Evo - Premium.lnk' shortcut on your Desktop and select 'Pin to taskbar', or drag it directly onto your taskbar."
+                return False, "Windows restricts programmatic taskbar pinning. Please right-click the 'Helios-Ai - Premium.lnk' shortcut on your Desktop and select 'Pin to taskbar', or drag it directly onto your taskbar."
         except Exception as e:
             return False, f"Error pinning to taskbar: {e}"
 
@@ -14536,7 +14536,7 @@ class SmartDevicesSection(QFrame):
         empty_desc.setAlignment(Qt.AlignmentFlag.AlignCenter)
         empty_desc.setFont(QFont("Segoe UI", 8))
         empty_desc.setStyleSheet(f"color: {C.TEXT_DIM};")
-        empty_btn = QPushButton("Open Helios-Ai Evo Home")
+        empty_btn = QPushButton("Open Helios-Ai Home")
         empty_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         empty_btn.setFixedWidth(160)
         empty_btn.setStyleSheet(f"""
@@ -15777,7 +15777,7 @@ class HeliosAiUI:
             }
         """)
         self._app.setQuitOnLastWindowClosed(False)
-        self._app.setApplicationDisplayName("Helios-Ai Evo")
+        self._app.setApplicationDisplayName("Helios-Ai")
         self._app.setWindowIcon(self._make_app_icon())
         try:
             current_store = workspace_store()
@@ -15834,7 +15834,7 @@ class HeliosAiUI:
         except Exception:
             pass
         self._tray = QSystemTrayIcon(self._make_app_icon(), self._app)
-        self._tray.setToolTip("Helios-Ai Evo")
+        self._tray.setToolTip("Helios-Ai")
         self._tray.activated.connect(self._on_tray_activated)
         self._tray.setContextMenu(self._build_tray_menu())
         self._tray.show()

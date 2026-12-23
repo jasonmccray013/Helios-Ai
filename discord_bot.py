@@ -47,7 +47,7 @@ except Exception:
     openrouter_client = None
 
 
-logger = logging.getLogger("helios-ai_evo.discord")
+logger = logging.getLogger("helios-ai.discord")
 
 
 def _base_dir() -> Path:
@@ -192,7 +192,7 @@ class DiscordBotService:
             except Exception as exc:
                 logger.warning("Discord channel resolve failed: %s", exc)
                 return
-        prefix = "Helios-Ai Evo" if role == "assistant" else "You" if role == "user" else "System"
+        prefix = "Helios-Ai" if role == "assistant" else "You" if role == "user" else "System"
         payload = f"**{prefix}**: {text}"
         try:
             if len(payload) <= 1900:
@@ -275,7 +275,7 @@ class DiscordBotService:
                             status=discord.Status.online,
                             activity=discord.Activity(
                                 type=discord.ActivityType.listening,
-                                name="Helios-Ai Evo commands",
+                                name="Helios-Ai commands",
                             ),
                         )
                     except Exception:
@@ -319,7 +319,7 @@ class DiscordBotService:
                         if self._pending_channels:
                             self._pending_channels.pop()
                         await message.reply(
-                            "I couldn’t hand that command to Helios-Ai Evo.",
+                            "I couldn’t hand that command to Helios-Ai.",
                             mention_author=False,
                             allowed_mentions=discord.AllowedMentions.none(),
                         )
@@ -416,7 +416,7 @@ class DiscordBotService:
         gemini_key = (keys.get("gemini_api_key") or "").strip()
         openrouter_key = (keys.get("openrouter_api_key") or "").strip()
         system_prompt = (
-            "You are Helios-Ai Evo inside Discord. You are a self-evolving AI assistant. "
+            "You are Helios-Ai inside Discord. You are a self-evolving AI assistant. "
             "Be concise, accurate, and helpful. "
             "Keep replies friendly and under 250 words unless the user asks for detail."
         )

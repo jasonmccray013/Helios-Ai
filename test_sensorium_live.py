@@ -55,7 +55,7 @@ def on_interjection(alert_type, meta):
 
 if __name__ == "__main__":
     print("=" * 65)
-    print("  HELIOS-AI EVO v2: PASSIVE SENSORIUM LIVE TEST")
+    print("  HELIOS-AI HELIOS-AI v2: PASSIVE SENSORIUM LIVE TEST")
     print("=" * 65)
     print("Instructions:")
     print("1. Switch between different windows (Browser, Explorer, Terminal, etc.)")

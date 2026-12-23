@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Helios-Ai Evo - Universal macOS & Linux Installer
+# Helios-Ai - Universal macOS & Linux Installer
 # ==============================================================================
 set -e
 
@@ -12,7 +12,7 @@ NC='\033[0m' # No Color
 
 echo -e "${CYAN}"
 echo "==============================================================="
-echo "               HELIOS-AI EVO - AI ASSISTANT SETUP                 "
+echo "               HELIOS-AI HELIOS-AI - AI ASSISTANT SETUP                 "
 echo "                macOS & Linux Universal Installer              "
 echo "==============================================================="
 echo -e "${NC}"
@@ -49,7 +49,7 @@ if [ -z "$PYTHON_BIN" ]; then
 fi
 
 # 2. Setup Virtual Environment
-INSTALL_DIR="$HOME/.helios-ai-evo"
+INSTALL_DIR="$HOME/.helios-ai"
 echo -e "${YELLOW}[2/5] Setting up virtual environment at $INSTALL_DIR...${NC}"
 mkdir -p "$INSTALL_DIR"
 
@@ -77,7 +77,7 @@ echo -e "${YELLOW}[4/5] Configuring system shortcuts & launchers...${NC}"
 
 if [ "$OS_TYPE" = "Darwin" ]; then
     # --- macOS Setup ---
-    APP_BUNDLE="$HOME/Applications/Helios-Ai Evo.app"
+    APP_BUNDLE="$HOME/Applications/Helios-Ai.app"
     mkdir -p "$HOME/Applications"
     mkdir -p "$APP_BUNDLE/Contents/MacOS"
     mkdir -p "$APP_BUNDLE/Contents/Resources"
@@ -89,15 +89,15 @@ if [ "$OS_TYPE" = "Darwin" ]; then
 <plist version="1.0">
 <dict>
     <key>CFBundleDisplayName</key>
-    <string>Helios-Ai Evo</string>
+    <string>Helios-Ai</string>
     <key>CFBundleExecutable</key>
-    <string>Helios-AiEvo</string>
+    <string>Helios-Ai</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
-    <string>com.titech.helios-aievo</string>
+    <string>com.heliosai.helios-ai</string>
     <key>CFBundleName</key>
-    <string>Helios-Ai Evo</string>
+    <string>Helios-Ai</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -111,13 +111,13 @@ if [ "$OS_TYPE" = "Darwin" ]; then
 EOF
 
     # Launcher wrapper
-    cat <<EOF > "$APP_BUNDLE/Contents/MacOS/Helios-AiEvo"
+    cat <<EOF > "$APP_BUNDLE/Contents/MacOS/Helios-Ai"
 #!/bin/bash
 export PATH="/usr/local/bin:/opt/homebrew/bin:\$PATH"
 cd "$INSTALL_DIR"
 exec "$INSTALL_DIR/venv/bin/python" "$INSTALL_DIR/main.py" "\$@"
 EOF
-    chmod +x "$APP_BUNDLE/Contents/MacOS/Helios-AiEvo"
+    chmod +x "$APP_BUNDLE/Contents/MacOS/Helios-Ai"
 
     # Copy Icon if available
     if [ -f "$INSTALL_DIR/assets/Helios-Ai_Lite_Logo.ico" ]; then
@@ -135,23 +135,23 @@ else
 
     # Copy Icon
     if [ -f "$INSTALL_DIR/assets/Helios-Ai_Lite_Logo.ico" ]; then
-        cp "$INSTALL_DIR/assets/Helios-Ai_Lite_Logo.ico" "$ICONS_DIR/helios-ai-evo.ico" 2>/dev/null || true
+        cp "$INSTALL_DIR/assets/Helios-Ai_Lite_Logo.ico" "$ICONS_DIR/helios-ai.ico" 2>/dev/null || true
     fi
 
     # Create .desktop file
-    cat <<EOF > "$APPS_DIR/helios-ai-evo.desktop"
+    cat <<EOF > "$APPS_DIR/helios-ai.desktop"
 [Desktop Entry]
 Type=Application
-Name=Helios-Ai Evo
+Name=Helios-Ai
 Comment=Autonomous AI Desktop Assistant
 Exec=$INSTALL_DIR/venv/bin/python $INSTALL_DIR/main.py
-Icon=$ICONS_DIR/helios-ai-evo.ico
+Icon=$ICONS_DIR/helios-ai.ico
 Terminal=false
 Categories=Utility;AudioVideo;Development;
 StartupNotify=true
 EOF
-    chmod +x "$APPS_DIR/helios-ai-evo.desktop"
-    echo -e "${GREEN}✓ Created Linux desktop entry: $APPS_DIR/helios-ai-evo.desktop${NC}"
+    chmod +x "$APPS_DIR/helios-ai.desktop"
+    echo -e "${GREEN}✓ Created Linux desktop entry: $APPS_DIR/helios-ai.desktop${NC}"
 fi
 
 # 5. CLI Global Command
@@ -167,15 +167,15 @@ chmod +x "$BIN_DIR/helios-ai"
 echo -e "${YELLOW}[5/5] Finalizing installation...${NC}"
 echo ""
 echo -e "${GREEN}===============================================================${NC}"
-echo -e "${GREEN}       Helios-Ai Evo has been successfully installed!             ${NC}"
+echo -e "${GREEN}       Helios-Ai has been successfully installed!             ${NC}"
 echo -e "${GREEN}===============================================================${NC}"
 echo ""
-echo -e "You can launch Helios-Ai Evo by:"
+echo -e "You can launch Helios-Ai by:"
 if [ "$OS_TYPE" = "Darwin" ]; then
-    echo -e "  1. Opening ${CYAN}Helios-Ai Evo${NC} in your Applications folder."
+    echo -e "  1. Opening ${CYAN}Helios-Ai${NC} in your Applications folder."
     echo -e "  2. Running ${CYAN}helios-ai${NC} in your terminal (ensure ~/.local/bin is in PATH)."
 else
-    echo -e "  1. Launching ${CYAN}Helios-Ai Evo${NC} from your Application Menu / Dash."
+    echo -e "  1. Launching ${CYAN}Helios-Ai${NC} from your Application Menu / Dash."
     echo -e "  2. Running ${CYAN}helios-ai${NC} in your terminal (ensure ~/.local/bin is in PATH)."
 fi
 echo -e "To uninstall anytime, run: ${CYAN}bash $INSTALL_DIR/installer/uninstall.sh${NC}"

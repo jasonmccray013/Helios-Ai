@@ -37,7 +37,7 @@ IGNORE_PROCESSES = {
     "securityhealthservice.exe", "msmpeng.exe", "mpdefendercorservice.exe", "wmiprvse.exe",
     "audiodg.exe", "lsaio.exe", "ngciso.exe", "textinputhost.exe", "tabtip.exe",
     "radeonsoftware.exe", "amdrsserv.exe", "amdrssrcsext.exe", "auepdu.exe",
-    "rtkauduservice64.exe", "lively.watchdog.exe", "helios-aievo.exe"
+    "rtkauduservice64.exe", "lively.watchdog.exe", "helios-ai.exe"
 }
 
 

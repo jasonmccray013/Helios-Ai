@@ -121,7 +121,7 @@ def get_base_dir():
 BASE_DIR        = get_base_dir()
 API_CONFIG_PATH = get_user_data_dir() / "config" / "api_keys.json"
 PROMPT_PATH     = BASE_DIR / "core" / "prompt.txt"
-STARTUP_LOG     = Path(os.environ.get("LOCALAPPDATA", str(BASE_DIR))) / "Helios-Ai Evo" / "startup.log"
+STARTUP_LOG     = Path(os.environ.get("LOCALAPPDATA", str(BASE_DIR))) / "Helios-Ai" / "startup.log"
 LIVE_MODEL          = "models/gemini-2.5-flash-native-audio-latest"
 CHANNELS            = 1
 SEND_SAMPLE_RATE    = 16000
@@ -170,7 +170,7 @@ def _ensure_desktop_shortcut() -> None:
             desktop_dir = Path(os.path.expanduser("~")) / "Desktop"
             
         desktop_dir.mkdir(parents=True, exist_ok=True)
-        shortcut_path = desktop_dir / "Helios-Ai Evo.lnk"
+        shortcut_path = desktop_dir / "Helios-Ai.lnk"
         script_path = BASE_DIR / "main.py"
         icon_path = BASE_DIR / "assets" / "Helios-Ai_Lite_Logo.ico"
 
@@ -203,7 +203,7 @@ def _ensure_desktop_shortcut() -> None:
             f"$Shortcut.Arguments = '{_ps_escape(shortcut_args)}'",
             f"$Shortcut.WorkingDirectory = '{_ps_escape(str(BASE_DIR))}'",
             "$Shortcut.WindowStyle = 1",
-            "$Shortcut.Description = 'Launch Helios-Ai Evo'",
+            "$Shortcut.Description = 'Launch Helios-Ai'",
             f"if ('{_ps_escape(icon_value)}') {{ $Shortcut.IconLocation = '{_ps_escape(icon_value)},0' }}",
             "$Shortcut.Save()",
         ])
@@ -226,7 +226,7 @@ def _load_system_prompt() -> str:
         base_prompt = PROMPT_PATH.read_text(encoding="utf-8")
     except Exception:
         base_prompt = (
-            "You are Helios-Ai Evo, a calm, direct, and professional AI assistant. "
+            "You are Helios-Ai, a calm, direct, and professional AI assistant. "
             "Be concise, direct, and always use the provided tools to complete tasks. "
             "Never simulate or guess results — always call the appropriate tool. "
             "If the user asks to create, build, launch, or open a website, always use the selected workspace folder."
@@ -234,7 +234,7 @@ def _load_system_prompt() -> str:
         
     try:
         from core.identity import identity
-        ast_name = identity.get_assistant_name() or "Helios-Ai Evo"
+        ast_name = identity.get_assistant_name() or "Helios-Ai"
         own_name = identity.get_owner_name() or "the user"
         role = identity.get_owner_role()
         mode = identity.get_behavior_mode()
@@ -288,7 +288,7 @@ def _speak_daily_briefing(ui=None, speak=None) -> None:
         data, narrative = compile_unified_briefing()
         if ui:
             ui.show_daily_briefing(data)
-            ui.write_log(f"Helios-Ai Evo: {narrative}")
+            ui.write_log(f"Helios-Ai: {narrative}")
         (speak or speak_native)(narrative)
     except Exception as e:
         print(f"[DailyBriefing] Error: {e}")
@@ -323,7 +323,7 @@ def _gemini_text_reply(prompt: str) -> str:
         http_options={"api_version": "v1beta"},
     )
     system_prompt = (
-        "You are Helios-Ai Evo, a concise, helpful desktop assistant. "
+        "You are Helios-Ai, a concise, helpful desktop assistant. "
         "Reply naturally and briefly. Do not mention internal implementation details."
     )
     response = client.models.generate_content(
@@ -336,7 +336,7 @@ def _gemini_text_reply(prompt: str) -> str:
 
 def _ig_gemini_reply(username: str, text: str) -> str:
     system_prompt = (
-        "You are Helios-Ai Evo, an AI personal assistant acting on behalf of your user. "
+        "You are Helios-Ai, an AI personal assistant acting on behalf of your user. "
         "You have taken over their Instagram chat with the user's permission. "
         "Reply naturally, briefly, and conversationally to the incoming message. "
         "Do not sound like a bot. Keep your replies under 2 sentences."
@@ -369,7 +369,7 @@ def _ig_gemini_reply(username: str, text: str) -> str:
 
 def _clipboard_gemini_reply(text: str) -> str:
     system_prompt = (
-        "You are Helios-Ai Evo, a witty and helpful AI assistant. "
+        "You are Helios-Ai, a witty and helpful AI assistant. "
         "The user just copied the following text to their clipboard. "
         "Make a very short, interesting, or helpful 1-sentence comment or question about it. "
         "Do not offer to 'help' or ask 'how can I help'. Just make a standalone witty observation or summary."
@@ -590,10 +590,10 @@ def _wakeword_detected(text: str) -> bool:
     if not words:
         return False
     phrases = (
-        "helios-ai evo",
-        "hey helios-ai evo",
-        "hi helios-ai evo",
-        "hello helios-ai evo",
+        "helios-ai",
+        "hey helios-ai",
+        "hi helios-ai",
+        "hello helios-ai",
         "hey",
         "hi",
         "hello",
@@ -601,7 +601,7 @@ def _wakeword_detected(text: str) -> bool:
     compact = " ".join(words)
     if compact in phrases or any(p in compact for p in phrases):
         return True
-    return any(word in {"helios-ai evo", "hey", "hi", "hello"} for word in words)
+    return any(word in {"helios-ai", "hey", "hi", "hello"} for word in words)
 
 
 def _build_task_plan(text: str) -> list[str]:
@@ -1271,7 +1271,7 @@ TOOL_DECLARATIONS = [
     {
         "name": "open_embedded_browser",
         "description": (
-            "Opens a website inside Helios-Ai Evo's built-in QtWebEngine browser window. "
+            "Opens a website inside Helios-Ai's built-in QtWebEngine browser window. "
             "Use this for simple requests such as 'open YouTube', 'visit example.com', "
             "or 'show this website inside Helios-Ai'. This is not browser automation. "
             "Only HTTP and HTTPS website addresses are supported."
@@ -1518,7 +1518,7 @@ TOOL_DECLARATIONS = [
         "name": "presentation_builder",
         "description": (
             "Creates editable PowerPoint presentations (.pptx) from a structured slide outline. "
-            "Helios-Ai Evo automatically infers the best visual style from the topic, searches for a matching online template when available, "
+            "Helios-Ai automatically infers the best visual style from the topic, searches for a matching online template when available, "
             "reuses cached templates, and falls back to the built-in designer if no suitable template is found. "
             "Use when the user asks for a deck, slideshow, presentation, pitch deck, or report slides."
         ),
@@ -1529,7 +1529,7 @@ TOOL_DECLARATIONS = [
                 "subtitle": {"type": "STRING", "description": "Optional subtitle or audience line"},
                 "theme": {
                     "type": "STRING",
-                    "description": "Optional presentation theme or visual direction such as neon, corporate, luxury, academic, sunset, or creative. If omitted, Helios-Ai Evo infers the best style automatically."
+                    "description": "Optional presentation theme or visual direction such as neon, corporate, luxury, academic, sunset, or creative. If omitted, Helios-Ai infers the best style automatically."
                 },
                 "outline": {
                     "type": "STRING",
@@ -1689,7 +1689,7 @@ TOOL_DECLARATIONS = [
         "description": (
             "Shuts down the assistant completely. "
         "Call this when the user expresses intent to end the conversation, "
-        "close the assistant, say goodbye, or stop Helios-Ai Evo. "
+        "close the assistant, say goodbye, or stop Helios-Ai. "
         "The user can say this in ANY language."
     ),
     "parameters": {
@@ -2641,7 +2641,7 @@ class HeliosAiLive:
         if skill_goal is not None:
             if not skill_goal:
                 prompt = "What should the new skill or feature do?"
-                self.ui.write_log(f"Helios-Ai Evo: {prompt}")
+                self.ui.write_log(f"Helios-Ai: {prompt}")
                 self.speak(prompt)
                 return
 
@@ -2696,7 +2696,7 @@ class HeliosAiLive:
             if not recipient:
                 self._email_step = 0
                 prompt = "Who would you like to send the email to?"
-                self.ui.write_log(f"Helios-Ai Evo: {prompt}")
+                self.ui.write_log(f"Helios-Ai: {prompt}")
                 self.speak(prompt)
                 try:
                     self.ui.update_task_workspace(
@@ -2709,7 +2709,7 @@ class HeliosAiLive:
             else:
                 self._email_step = 1
                 prompt = "Which email app would you like to use? (Gmail, default mail app, etc.)"
-                self.ui.write_log(f"Helios-Ai Evo: {prompt}")
+                self.ui.write_log(f"Helios-Ai: {prompt}")
                 self.speak(prompt)
                 try:
                     self.ui.update_task_workspace(
@@ -2757,10 +2757,10 @@ class HeliosAiLive:
             devices = self._smart_home.list_devices()
             routed_text_home = sd_mgr.route_command(text, devices)
             if routed_text_home != text:
-                print(f"[HELIOS-AI EVO] Redirection: '{text}' -> '{routed_text_home}'")
+                print(f"[HELIOS-AI HELIOS-AI] Redirection: '{text}' -> '{routed_text_home}'")
                 text = routed_text_home
         except Exception as e:
-            print(f"[HELIOS-AI EVO] Redirection error: {e}")
+            print(f"[HELIOS-AI HELIOS-AI] Redirection error: {e}")
 
         # =========================================================================
         # 3-TIER INTELLIGENT INTENT DISPATCHER
@@ -2847,7 +2847,7 @@ class HeliosAiLive:
                 vision_angle = intent_res.parameters.get("angle", "camera" if "cam" in intent_res.action else "screen")
                 workspace_title = "Webcam Inspection" if vision_angle == "camera" else "Screen Analysis"
                 status_text = "Checking camera..." if vision_angle == "camera" else "Scanning screen..."
-                output_text = "Helios-Ai Evo is inspecting your camera..." if vision_angle == "camera" else "Helios-Ai Evo is inspecting your screen..."
+                output_text = "Helios-Ai is inspecting your camera..." if vision_angle == "camera" else "Helios-Ai is inspecting your screen..."
                 
                 try:
                     self.ui.update_task_workspace(
@@ -3631,7 +3631,7 @@ class HeliosAiLive:
                             out_text = str(res.get("summary") or res.get("output") or res.get("text") or res).strip()
                         else:
                             out_text = str(res).strip()
-                        self.ui.write_log(f"Helios-Ai Evo [{skill_name}]:\n{out_text}")
+                        self.ui.write_log(f"Helios-Ai [{skill_name}]:\n{out_text}")
                         if hasattr(self.ui, "finish_task_workspace"):
                             self.ui.finish_task_workspace(out_text, f"{skill_name} completed.", 100)
                         if hasattr(self.ui, "show_hud_deliverable"):
@@ -4047,7 +4047,7 @@ class HeliosAiLive:
             vision_angle = "camera" if is_cam_req else "screen"
             title_text = "Webcam Inspection" if is_cam_req else "Screen Analysis"
             status_text = "Checking camera..." if is_cam_req else "Scanning screen..."
-            output_text = "Helios-Ai Evo is inspecting your camera..." if is_cam_req else "Helios-Ai Evo is inspecting the screen for what you asked about."
+            output_text = "Helios-Ai is inspecting your camera..." if is_cam_req else "Helios-Ai is inspecting the screen for what you asked about."
             try:
                 self.ui.update_task_workspace(
                     title=title_text,
@@ -4103,7 +4103,7 @@ class HeliosAiLive:
                     content = types.Content(role="user", parts=[types.Part.from_text(text=text)])
                     await self.session.send_client_content(turns=[content], turn_complete=True)
                 except Exception as exc:
-                    print(f"[HELIOS-AI EVO] Live stream turn error, falling back: {exc}")
+                    print(f"[HELIOS-AI HELIOS-AI] Live stream turn error, falling back: {exc}")
                     threading.Thread(target=self._fallback_reply, args=(text, memory_ctx), daemon=True).start()
             asyncio.run_coroutine_threadsafe(_send_live_text(), self._loop)
             return
@@ -4181,7 +4181,7 @@ class HeliosAiLive:
                 percent=100,
                 source=source,
             )
-            self.ui.write_log(f"Helios-Ai Evo: {detail}")
+            self.ui.write_log(f"Helios-Ai: {detail}")
             self.speak(detail)
             if not self.ui.muted:
                 self.ui.set_state("LISTENING")
@@ -4389,7 +4389,7 @@ class HeliosAiLive:
                     percent=100,
                     source=source,
                 )
-                self.ui.write_log(f"Helios-Ai Evo: {detail}")
+                self.ui.write_log(f"Helios-Ai: {detail}")
                 self.speak(detail)
                 if not self.ui.muted:
                     self.ui.set_state("LISTENING")
@@ -4476,7 +4476,7 @@ class HeliosAiLive:
 
     def _announce_attention(self, event: dict):
         msg = self._attention_message(event)
-        self.ui.write_log(f"Helios-Ai Evo: {msg}")
+        self.ui.write_log(f"Helios-Ai: {msg}")
         if self.session and self._loop:
             self.speak(msg)
         else:
@@ -4551,7 +4551,7 @@ class HeliosAiLive:
         if summary:
             self.ui.write_log(f"[Meeting] {summary}")
         if answer:
-            self.ui.write_log(f"Helios-Ai Evo: {answer}")
+            self.ui.write_log(f"Helios-Ai: {answer}")
 
     def _on_meeting_state(self, state: str):
         if state == "LISTENING":
@@ -4572,7 +4572,7 @@ class HeliosAiLive:
             self._reply_mode = True
 
         message = "What would you like to say in reply?"
-        self.ui.write_log(f"Helios-Ai Evo: {message}")
+        self.ui.write_log(f"Helios-Ai: {message}")
         if self.session and self._loop:
             self.speak(message)
         else:
@@ -4733,7 +4733,7 @@ class HeliosAiLive:
             if intent == "CANCEL":
                 self._ig_reply_mode = False
                 msg = "Instagram reply cancelled."
-                self.ui.write_log(f"Helios-Ai Evo: {msg}")
+                self.ui.write_log(f"Helios-Ai: {msg}")
                 self.speak(msg)
                 self._ig_pending_thread = None
                 return True
@@ -4777,7 +4777,7 @@ class HeliosAiLive:
             self._email_step = 0
             self._email_profiles = {}
             msg = "Email sending cancelled, sir."
-            self.ui.write_log(f"Helios-Ai Evo: {msg}")
+            self.ui.write_log(f"Helios-Ai: {msg}")
             self.speak(msg)
             try:
                 self.ui.finish_task_workspace("Email sending cancelled.", "Cancelled", 100)
@@ -4790,7 +4790,7 @@ class HeliosAiLive:
             self._email_recipient = text.strip()
             self._email_step = 1
             prompt = "Which email app would you like to use? (Gmail, default mail app, etc.)"
-            self.ui.write_log(f"Helios-Ai Evo: {prompt}")
+            self.ui.write_log(f"Helios-Ai: {prompt}")
             self.speak(prompt)
             try:
                 self.ui.update_task_workspace(
@@ -4808,7 +4808,7 @@ class HeliosAiLive:
             self._email_step = 2
             
             prompt = "What is the message you'd like to send?"
-            self.ui.write_log(f"Helios-Ai Evo: {prompt}")
+            self.ui.write_log(f"Helios-Ai: {prompt}")
             self.speak(prompt)
             try:
                 self.ui.update_task_workspace(
@@ -4828,7 +4828,7 @@ class HeliosAiLive:
             
             # Now let's execute composing!
             msg = f"Opening {self._email_app} and composing email to {self._email_recipient}..."
-            self.ui.write_log(f"Helios-Ai Evo: {msg}")
+            self.ui.write_log(f"Helios-Ai: {msg}")
             self.speak(msg)
             try:
                 self.ui.update_task_workspace(
@@ -4842,7 +4842,7 @@ class HeliosAiLive:
             try:
                 import urllib.parse
                 import webbrowser
-                subject = "Message from Helios-Ai Evo"
+                subject = "Message from Helios-Ai"
                 quoted_recipient = urllib.parse.quote(self._email_recipient)
                 quoted_subject = urllib.parse.quote(subject)
                 quoted_body = urllib.parse.quote(self._email_message)
@@ -4857,7 +4857,7 @@ class HeliosAiLive:
                 if "gmail" in app_lower or "chrome" in app_lower:
                     import urllib.parse
                     quoted_recipient = urllib.parse.quote(self._email_recipient)
-                    quoted_subject = urllib.parse.quote("Message from Helios-Ai Evo")
+                    quoted_subject = urllib.parse.quote("Message from Helios-Ai")
                     quoted_body = urllib.parse.quote(self._email_message)
                     url = f"https://mail.google.com/mail/?view=cm&fs=1&to={quoted_recipient}&su={quoted_subject}&body={quoted_body}"
                     
@@ -4902,7 +4902,7 @@ class HeliosAiLive:
                 return self._prompt_message_reply(event)
             if self._attention_matches(lower, ("hear", "read", "what is it", "tell me", "show it", "open it")):
                 preview = read_event_preview(event)
-                self.ui.write_log(f"Helios-Ai Evo: {preview}")
+                self.ui.write_log(f"Helios-Ai: {preview}")
                 threading.Thread(target=speak_native, args=(preview,), daemon=True).start()
                 with self._attention_lock:
                     self._pending_attention = None
@@ -4952,7 +4952,7 @@ class HeliosAiLive:
         if kind == "message":
             if decision == "hear":
                 preview = read_event_preview(event)
-                self.ui.write_log(f"Helios-Ai Evo: {preview}")
+                self.ui.write_log(f"Helios-Ai: {preview}")
                 threading.Thread(target=speak_native, args=(preview,), daemon=True).start()
             elif decision == "reply":
                 self._prompt_message_reply(event)
@@ -5009,7 +5009,7 @@ class HeliosAiLive:
             try:
                 self.ui.update_task_workspace(
                     status="Thinking",
-                    output="Helios-Ai Evo is drafting a direct reply.",
+                    output="Helios-Ai is drafting a direct reply.",
                     percent=35,
                 )
             except Exception:
@@ -5035,9 +5035,9 @@ class HeliosAiLive:
                         percent=50,
                     )
                     reply = _gemini_text_reply(request_text)
-                    print("[HELIOS-AI EVO] 🌐 Google Gemini answered successfully!")
+                    print("[HELIOS-AI HELIOS-AI] 🌐 Google Gemini answered successfully!")
                 except Exception as e_gem:
-                    print(f"[HELIOS-AI EVO] ⚠️ Gemini failed: {e_gem}")
+                    print(f"[HELIOS-AI HELIOS-AI] ⚠️ Gemini failed: {e_gem}")
                     if _is_gemini_limit_error(e_gem):
                         self._use_openrouter_first = True
 
@@ -5052,16 +5052,16 @@ class HeliosAiLive:
                     reply = openrouter_client.chat(
                         request_text,
                         system=(
-                            "You are Helios-Ai Evo, a concise, helpful desktop assistant. "
+                            "You are Helios-Ai, a concise, helpful desktop assistant. "
                             "Reply naturally and briefly. Do not mention internal implementation details."
                         ),
                     )
-                    print("[HELIOS-AI EVO] 🌐 OpenRouter answered successfully!")
+                    print("[HELIOS-AI HELIOS-AI] 🌐 OpenRouter answered successfully!")
                 except PermissionError as e_key:
-                    print(f"[HELIOS-AI EVO] ⚠️ OpenRouter key error: {e_key}")
+                    print(f"[HELIOS-AI HELIOS-AI] ⚠️ OpenRouter key error: {e_key}")
                     reply = "Sir, your OpenRouter API key is missing or invalid. Please configure your key in Settings."
                 except Exception as e_or:
-                    print(f"[HELIOS-AI EVO] ⚠️ OpenRouter failed: {e_or}")
+                    print(f"[HELIOS-AI HELIOS-AI] ⚠️ OpenRouter failed: {e_or}")
                     err_s = str(e_or)
                     if "API key is missing" in err_s or "401" in err_s:
                         reply = "Sir, please add your OpenRouter API key in Settings to use OpenRouter."
@@ -5083,7 +5083,7 @@ class HeliosAiLive:
                     except Exception:
                         pass
                     if not prompt_txt:
-                        prompt_txt = "You are Helios-Ai Evo, the autonomous desktop operating system."
+                        prompt_txt = "You are Helios-Ai, the autonomous desktop operating system."
 
                     system_prompt = (
                         f"{prompt_txt}\n\n"
@@ -5121,7 +5121,7 @@ class HeliosAiLive:
                             else:
                                 fn_args = fn_args_raw or {}
 
-                            print(f"[HELIOS-AI EVO] 🔒 Local Brain executing tool: {fn_name}({fn_args})")
+                            print(f"[HELIOS-AI HELIOS-AI] 🔒 Local Brain executing tool: {fn_name}({fn_args})")
                             self.ui.update_task_workspace(
                                 status=f"Executing {fn_name}",
                                 output=f"Running action: {fn_name} on local machine...",
@@ -5146,13 +5146,13 @@ class HeliosAiLive:
                                 if followup_reply:
                                     reply = followup_reply
                             except Exception as e_fu:
-                                print(f"[HELIOS-AI EVO] ⚠️ Local Brain follow-up failed: {e_fu}")
+                                print(f"[HELIOS-AI HELIOS-AI] ⚠️ Local Brain follow-up failed: {e_fu}")
                                 reply = str(tool_result) if tool_result else f"{fn_name.replace('_', ' ').capitalize()} completed."
                     else:
                         reply = msg.get("content", "").strip()
-                    print(f"[HELIOS-AI EVO] 🔒 Local Brain ({local_model_target}) answered successfully!")
+                    print(f"[HELIOS-AI HELIOS-AI] 🔒 Local Brain ({local_model_target}) answered successfully!")
                 except Exception as e_loc:
-                    print(f"[HELIOS-AI EVO] ⚠️ Local Brain failed: {e_loc}")
+                    print(f"[HELIOS-AI HELIOS-AI] ⚠️ Local Brain failed: {e_loc}")
 
             # 4. Fallback cascading: if primary cloud choice failed, try secondary cloud choice
             if not reply and not is_offline_mode:
@@ -5171,7 +5171,7 @@ class HeliosAiLive:
             if not reply and local_brain.is_available():
                 try:
                     res = local_brain.chat_complete([
-                        {"role": "system", "content": "You are Helios-Ai Evo, the autonomous desktop operating system. You control this PC. Never claim you cannot do automations."},
+                        {"role": "system", "content": "You are Helios-Ai, the autonomous desktop operating system. You control this PC. Never claim you cannot do automations."},
                         {"role": "user", "content": request_text}
                     ], model=local_model_target, tools=TOOL_DECLARATIONS, focus_core=True)
                     msg_net = res.get("choices", [{}])[0].get("message", {})
@@ -5190,9 +5190,9 @@ class HeliosAiLive:
                         reply = self._execute_tool_sync(fn_name, fn_args, call_id)
                     else:
                         reply = msg_net.get("content", "").strip()
-                    print(f"[HELIOS-AI EVO] 🔒 Local Brain offline safety net answered ({local_model_target})!")
+                    print(f"[HELIOS-AI HELIOS-AI] 🔒 Local Brain offline safety net answered ({local_model_target})!")
                 except Exception as e_net:
-                    print(f"[HELIOS-AI EVO] ⚠️ Offline Local Brain fallback failed: {e_net}")
+                    print(f"[HELIOS-AI HELIOS-AI] ⚠️ Offline Local Brain fallback failed: {e_net}")
             reply = (reply or "").strip()
             if not reply:
                 if is_cloud_openrouter:
@@ -5201,7 +5201,7 @@ class HeliosAiLive:
                     reply = "I'm unable to reach the local AI engine. Please ensure Ollama is running."
                 else:
                     reply = "I’m ready, sir."
-            self.ui.write_log(f"Helios-Ai Evo: {reply}")
+            self.ui.write_log(f"Helios-Ai: {reply}")
             if not getattr(self.ui, "muted", False):
                 self.speak(reply, proactive=True)
             try:
@@ -5212,7 +5212,7 @@ class HeliosAiLive:
                 self.ui.set_state("LISTENING")
         except Exception as e:
             msg = f"Fallback reply failed: {e}"
-            print(f"[HELIOS-AI EVO] ⚠️ {msg}")
+            print(f"[HELIOS-AI HELIOS-AI] ⚠️ {msg}")
             self.ui.write_log(f"ERR: {msg}")
             try:
                 self.ui.finish_task_workspace(msg, "Reply failed.", 100)
@@ -5296,12 +5296,12 @@ class HeliosAiLive:
                 try:
                     prompt = (
                         f"Deliver this update aloud to the user right now in your Charon voice. "
-                        f"Speak directly to the user as Helios-Ai Evo without saying thank you or acknowledging this prompt:\n{text}"
+                        f"Speak directly to the user as Helios-Ai without saying thank you or acknowledging this prompt:\n{text}"
                     )
                     content = types.Content(role="user", parts=[types.Part.from_text(text=prompt)])
                     await self.session.send_client_content(turns=[content], turn_complete=True)
                 except Exception as e:
-                    print(f"[HELIOS-AI EVO] Charon speech send err: {e}")
+                    print(f"[HELIOS-AI HELIOS-AI] Charon speech send err: {e}")
                     def _fallback():
                         try:
                             self.set_speaking(True)
@@ -5370,7 +5370,7 @@ class HeliosAiLive:
             except Exception:
                 pass
             try:
-                self.ui.write_log(f"Helios-Ai Evo: {announcement}")
+                self.ui.write_log(f"Helios-Ai: {announcement}")
                 if execution_output:
                     self.ui.write_log(f"Result:\n{execution_output}")
             except Exception:
@@ -5457,7 +5457,7 @@ class HeliosAiLive:
             parts.append(mem_str)
         parts.append(sys_prompt)
         parts.append(
-            "Wake-word mode: if the microphone is muted, still listen for the words 'Helios-Ai Evo', 'hey', 'hi', and 'hello'. "
+            "Wake-word mode: if the microphone is muted, still listen for the words 'Helios-Ai', 'hey', 'hi', and 'hello'. "
             "When you hear one of these activation cues, keep the session friendly and concise, "
             "and wait for the user's next command. "
             "IMPORTANT: Do NOT speak an unprompted generic greeting (like 'Thank you, how can I help you?') upon connecting. "
@@ -5468,7 +5468,7 @@ class HeliosAiLive:
             "When given an input asking you to deliver or speak an update, briefing, announcement, or direct speech to the user, "
             "you MUST deliver the provided message aloud to the user in your natural Charon voice immediately and faithfully. "
             "Never reply with 'Thank you for the briefing', never acknowledge the prompt, never add conversational filler like 'Okay, I got it', "
-            "and do not call tools unless explicitly needed. Speak the update directly to the user as their AI assistant Helios-Ai Evo."
+            "and do not call tools unless explicitly needed. Speak the update directly to the user as their AI assistant Helios-Ai."
         )
 
         tool_declarations = list(TOOL_DECLARATIONS)
@@ -5516,7 +5516,7 @@ class HeliosAiLive:
         name = fc.name
         args = dict(fc.args or {})
 
-        print(f"[HELIOS-AI EVO] 🔧 {name}  {args}")
+        print(f"[HELIOS-AI HELIOS-AI] 🔧 {name}  {args}")
         self.ui.set_state("THINKING")
 
         # Trigger Helios-Ai Right Wing: Live Operations & Sources Telemetry
@@ -5773,7 +5773,7 @@ class HeliosAiLive:
                     if recipient:
                         if action == "take_over":
                             add_auto_thread(thread_id or recipient)
-                            result = f"Successfully took over the chat with @{recipient}. Helios-Ai Evo will now automatically reply."
+                            result = f"Successfully took over the chat with @{recipient}. Helios-Ai will now automatically reply."
                         else:
                             res = InstagramService.instance().send_dm(recipient, reply_text, open_in_browser=True)
                             result = f"Sent reply to @{recipient}: '{reply_text}'. Thread opened in browser."
@@ -6179,7 +6179,7 @@ class HeliosAiLive:
                     from core.confirm import request
                     result = request(
                         "start-call-screening",
-                        "Answer this call as Helios-Ai Evo",
+                        "Answer this call as Helios-Ai",
                         f"Helios-Ai will answer {event['title']} in {event['app']}, listen to the caller, and prepare a transcript and summary.",
                         lambda: (start_call_proxy(event, ui=self.ui, speak_fn=self.speak) and "Call screening started.")
                     )
@@ -6228,7 +6228,7 @@ class HeliosAiLive:
                             out_text = str(run_res.get("summary") or run_res.get("output") or run_res.get("text") or run_res).strip()
                         else:
                             out_text = str(run_res).strip()
-                        self.ui.write_log(f"Helios-Ai Evo [{skill_name}]:\n{out_text}")
+                        self.ui.write_log(f"Helios-Ai [{skill_name}]:\n{out_text}")
                         result = out_text
                 else:
                     result = "Choose list or run."
@@ -6243,7 +6243,7 @@ class HeliosAiLive:
                         out_text = str(run_res.get("summary") or run_res.get("output") or run_res.get("text") or run_res).strip()
                     else:
                         out_text = str(run_res).strip()
-                    self.ui.write_log(f"Helios-Ai Evo [{name}]:\n{out_text}")
+                    self.ui.write_log(f"Helios-Ai [{name}]:\n{out_text}")
                     result = out_text
                 else:
                     result = f"Unknown tool: {name}"
@@ -6404,14 +6404,14 @@ class HeliosAiLive:
         tool_voice = self._connect_tool_voice(name, result)
         if tool_voice:
             try:
-                self.ui.write_log(f"Helios-Ai Evo: {tool_voice}")
+                self.ui.write_log(f"Helios-Ai: {tool_voice}")
             except Exception:
                 pass
 
         if not self.ui.muted:
             self.ui.set_state("LISTENING")
 
-        print(f"[HELIOS-AI EVO] 📤 {name} → {str(result)[:80]}")
+        print(f"[HELIOS-AI HELIOS-AI] 📤 {name} → {str(result)[:80]}")
         self._in_live_tool = False
 
         return types.FunctionResponse(
@@ -6466,7 +6466,7 @@ class HeliosAiLive:
                 pass
 
     async def _listen_audio(self):
-        print("[HELIOS-AI EVO] 🎤 Mic started")
+        print("[HELIOS-AI HELIOS-AI] 🎤 Mic started")
         loop = asyncio.get_event_loop()
         import numpy as np
 
@@ -6568,15 +6568,15 @@ class HeliosAiLive:
                 device=_mic_dev,
                 callback=callback,
             ):
-                print(f"[HELIOS-AI EVO] 🎤 Mic stream open ({_mic_name or 'Default'})")
+                print(f"[HELIOS-AI HELIOS-AI] 🎤 Mic stream open ({_mic_name or 'Default'})")
                 while True:
                     await asyncio.sleep(0.1)
         except Exception as e:
-            print(f"[HELIOS-AI EVO] ❌ Mic: {e}")
+            print(f"[HELIOS-AI HELIOS-AI] ❌ Mic: {e}")
             raise
 
     async def _receive_audio(self):
-        print("[HELIOS-AI EVO] 👂 Recv started")
+        print("[HELIOS-AI HELIOS-AI] 👂 Recv started")
         out_buf, in_buf = [], []
 
         try:
@@ -6644,7 +6644,7 @@ class HeliosAiLive:
 
                             full_out = "".join(out_buf).strip()
                             if full_out:
-                                self.ui.write_log(f"Helios-Ai Evo: {full_out}")
+                                self.ui.write_log(f"Helios-Ai: {full_out}")
                                 if hasattr(self.ui, "set_live_subtitles"):
                                     self.ui.set_live_subtitles("HELIOS-AI", full_out, interim=False)
                                 try:
@@ -6664,7 +6664,7 @@ class HeliosAiLive:
                         self.ui.set_state("EXECUTING")
                         fn_responses = []
                         for fc in response.tool_call.function_calls:
-                            print(f"[HELIOS-AI EVO] 📞 {fc.name}")
+                            print(f"[HELIOS-AI HELIOS-AI] 📞 {fc.name}")
                             fr = await self._execute_tool(fc)
                             fn_responses.append(fr)
                         self.ui.set_state("THINKING")
@@ -6673,12 +6673,12 @@ class HeliosAiLive:
                         )
 
         except Exception as e:
-            print(f"[HELIOS-AI EVO] ❌ Recv: {e}")
+            print(f"[HELIOS-AI HELIOS-AI] ❌ Recv: {e}")
             traceback.print_exc()
             raise
 
     async def _play_audio(self):
-        print("[HELIOS-AI EVO] 🔊 Play started")
+        print("[HELIOS-AI HELIOS-AI] 🔊 Play started")
         loop = asyncio.get_event_loop()
         import numpy as np
 
@@ -6724,7 +6724,7 @@ class HeliosAiLive:
                     pass
                 await asyncio.to_thread(stream.write, chunk)
         except Exception as e:
-            print(f"[HELIOS-AI EVO] ❌ Play: {e}")
+            print(f"[HELIOS-AI HELIOS-AI] ❌ Play: {e}")
             raise
         finally:
             self.set_speaking(False)
@@ -6773,7 +6773,7 @@ class HeliosAiLive:
 
         while True:
             try:
-                print("[HELIOS-AI EVO] 🔌 Connecting...")
+                print("[HELIOS-AI HELIOS-AI] 🔌 Connecting...")
                 self.ui.set_state("THINKING")
                 config = self._build_config()
 
@@ -6786,14 +6786,14 @@ class HeliosAiLive:
                         self.audio_in_queue = asyncio.Queue()
                         self.out_queue      = asyncio.Queue()  # Fix: removed maxsize=10 to prevent dropping packets
                         
-                        print("[HELIOS-AI EVO] ✅ Connected.")
+                        print("[HELIOS-AI HELIOS-AI] ✅ Connected.")
                         try:
                             self.ui.boot_set_step_status("Connect AI backend", "done")
                             self.ui.boot_set_progress(75, "AI backend connected")
                         except Exception:
                             pass
                         self.ui.set_state("LISTENING")
-                        self.ui.write_log("SYS: Helios-Ai Evo online.")
+                        self.ui.write_log("SYS: Helios-Ai online.")
 
                         tg.create_task(self._send_realtime())
                         tg.create_task(self._listen_audio())
@@ -6826,7 +6826,7 @@ class HeliosAiLive:
                         pass
                     
             except Exception as e:
-                print(f"[HELIOS-AI EVO] ⚠️ {e}")
+                print(f"[HELIOS-AI HELIOS-AI] ⚠️ {e}")
                 traceback.print_exc()
                 if _is_gemini_limit_error(e):
                     self._use_openrouter_first = True
@@ -6834,7 +6834,7 @@ class HeliosAiLive:
                 self._loop = None
             self.set_speaking(False)
             self.ui.set_state("LISTENING")
-            print("[HELIOS-AI EVO] 🔄 Reconnecting in 5s...")
+            print("[HELIOS-AI HELIOS-AI] 🔄 Reconnecting in 5s...")
             await asyncio.sleep(5)
 
 def main():
@@ -6844,11 +6844,11 @@ def main():
         try:
             import ctypes
             from ctypes import wintypes
-            _MUTEX_NAME = "Global\\Helios-AiEvo_SingleInstance_AppMutex"
+            _MUTEX_NAME = "Global\\Helios-Ai_SingleInstance_AppMutex"
             _SINGLE_INSTANCE_MUTEX = ctypes.windll.kernel32.CreateMutexW(None, wintypes.BOOL(True), _MUTEX_NAME)
             if ctypes.windll.kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
                 _startup_log("Exiting duplicate Helios-Ai instance (already running).")
-                print("[HELIOS-AI EVO] Another instance of Helios-Ai Evo is already running. Exiting.")
+                print("[HELIOS-AI HELIOS-AI] Another instance of Helios-Ai is already running. Exiting.")
                 return
         except Exception as _mex:
             _startup_log(f"Mutex check skipped: {_mex}")
@@ -6866,7 +6866,7 @@ def main():
     if DashboardServer is not None and not dashboard_enabled:
         _startup_log("dashboard disabled: port 8000 already in use")
         try:
-            ui.write_log("SYS: Mobile Connect is already running in another Helios-Ai Evo instance.")
+            ui.write_log("SYS: Mobile Connect is already running in another Helios-Ai instance.")
         except Exception:
             pass
     if dashboard_enabled:
@@ -6969,7 +6969,7 @@ def main():
         _startup_log("runner waiting api key")
         ui.wait_for_api_key()
         _startup_log("runner api key ready")
-        helios_ai_evo = HeliosAiLive(
+        helios_ai = HeliosAiLive(
             ui,
             dashboard=dashboard,
             dashboard_started=dashboard is not None,
@@ -6980,18 +6980,18 @@ def main():
         def _proactive_sensorium_voice(alert_type: str, meta: dict):
             # Meeting mode transitions
             if alert_type == "meeting_mode_enter":
-                helios_ai_evo._start_meeting_mode({
+                helios_ai._start_meeting_mode({
                     "app": meta.get("process", "Meeting"),
                     "title": meta.get("message", "Meeting Mode")
                 })
             elif alert_type == "meeting_mode_exit":
-                helios_ai_evo._stop_meeting_mode("Meeting concluded. Normal audio levels restored.")
+                helios_ai._stop_meeting_mode("Meeting concluded. Normal audio levels restored.")
 
             # Morning greeting -> compile daily briefing and deliver via Charon voice
             elif alert_type == "morning_greeting":
                 threading.Thread(
                     target=_speak_daily_briefing,
-                    kwargs={"ui": helios_ai_evo.ui, "speak": helios_ai_evo.speak},
+                    kwargs={"ui": helios_ai.ui, "speak": helios_ai.speak},
                     daemon=True,
                     name="morning-briefing-worker"
                 ).start()
@@ -7000,18 +7000,18 @@ def main():
             spoken_text = meta.get("speech")
             if spoken_text and not getattr(ui, "muted", False):
                 try:
-                    helios_ai_evo.speak(spoken_text, proactive=True)
+                    helios_ai.speak(spoken_text, proactive=True)
                 except Exception as exc:
                     print(f"[Sensorium Speak Error]: {exc}")
 
         sensorium.register_interjection_handler(_proactive_sensorium_voice)
         try:
             if plugin_manager is not None:
-                helios_ai_evo.plugin_manager = plugin_manager
-                plugin_manager.register_helios_ai(helios_ai_evo)
+                helios_ai.plugin_manager = plugin_manager
+                plugin_manager.register_helios_ai(helios_ai)
                 # allow plugins to run a startup hook
                 try:
-                    plugin_manager.dispatch("on_startup", helios_ai_evo)
+                    plugin_manager.dispatch("on_startup", helios_ai)
                 except Exception:
                     pass
         except Exception:
@@ -7029,8 +7029,8 @@ def main():
                 if is_auto:
                     return _ig_gemini_reply(username, text)
                 else:
-                    helios_ai_evo._ig_reply_mode = True
-                    helios_ai_evo._ig_pending_thread = {
+                    helios_ai._ig_reply_mode = True
+                    helios_ai._ig_pending_thread = {
                         "thread_id": thread_id,
                         "username": username,
                         "message": text
@@ -7039,8 +7039,8 @@ def main():
                     snippet = f": '{clean_text[:75]}...'" if len(clean_text) > 75 else (f": '{clean_text}'" if clean_text else "")
                     msg = f"You received a new Instagram message from {username}{snippet}. What should I reply, or should I take over the chat?"
                     ui.write_log(f"📱 Insta (@{username}): {clean_text or '[Media/Attachment]'}")
-                    ui.write_log(f"Helios-Ai Evo: {msg}")
-                    helios_ai_evo.speak(msg)
+                    ui.write_log(f"Helios-Ai: {msg}")
+                    helios_ai.speak(msg)
                     return None
                 
             set_ig_prompt_callback(_ig_handler)
@@ -7060,14 +7060,14 @@ def main():
                     subj_preview = f"'{clean_subj[:70]}...'" if len(clean_subj) > 70 else f"'{clean_subj}'"
                     msg = f"You received a new email from {sender} with subject: {subj_preview}."
                     ui.write_log(f"📧 Email ({sender}): {clean_subj}")
-                    ui.write_log(f"Helios-Ai Evo: {msg}")
-                    helios_ai_evo.speak(msg)
+                    ui.write_log(f"Helios-Ai: {msg}")
+                    helios_ai.speak(msg)
 
                 set_email_prompt_callback(_email_handler)
                 start_email_daemon(poll_interval=25)
-                print("[Helios-Ai Evo] Background email watcher started.")
+                print("[Helios-Ai] Background email watcher started.")
         except Exception as e:
-            print(f"[Helios-Ai Evo] Email daemon initialization notice: {e}")
+            print(f"[Helios-Ai] Email daemon initialization notice: {e}")
 
         # Smart Clipboard Sentry
         try:
@@ -7084,30 +7084,30 @@ def main():
                     if now - _last_clipboard_speak_time > 180:
                         _last_clipboard_speak_time = now
                         msg = "I noticed an error traceback on your clipboard, sir. Would you like me to analyze and heal it?"
-                        ui.write_log(f"Helios-Ai Evo: {msg}")
-                        helios_ai_evo.speak(msg, proactive=True)
+                        ui.write_log(f"Helios-Ai: {msg}")
+                        helios_ai.speak(msg, proactive=True)
                 elif category == "youtube_url":
                     ui.write_log(f"📋 CLIPBOARD [YouTube]: {clean}")
                     if now - _last_clipboard_speak_time > 300:
                         _last_clipboard_speak_time = now
                         msg = "YouTube link detected. Let me know if you'd like a summary or key insights."
-                        ui.write_log(f"Helios-Ai Evo: {msg}")
-                        helios_ai_evo.speak(msg, proactive=True)
+                        ui.write_log(f"Helios-Ai: {msg}")
+                        helios_ai.speak(msg, proactive=True)
                 elif category == "github_url":
                     ui.write_log(f"📋 CLIPBOARD [GitHub]: {clean}")
                     if now - _last_clipboard_speak_time > 300:
                         _last_clipboard_speak_time = now
                         msg = "GitHub repository copied. I'm ready to clone or inspect the code whenever you are."
-                        ui.write_log(f"Helios-Ai Evo: {msg}")
-                        helios_ai_evo.speak(msg, proactive=True)
+                        ui.write_log(f"Helios-Ai: {msg}")
+                        helios_ai.speak(msg, proactive=True)
                 elif category in ("json_data", "sql_query", "code_snippet"):
                     ui.write_log(f"📋 CLIPBOARD [{category}]: {clean[:80]}...")
                     if now - _last_clipboard_speak_time > 600:
                         _last_clipboard_speak_time = now
                         reply = _clipboard_gemini_reply(clean[:1000])
                         if reply:
-                            ui.write_log(f"Helios-Ai Evo (Clipboard): {reply}")
-                            helios_ai_evo.speak(reply, proactive=True)
+                            ui.write_log(f"Helios-Ai (Clipboard): {reply}")
+                            helios_ai.speak(reply, proactive=True)
 
             clip_sentry = ClipboardSentry(callback=_clipboard_callback)
             clip_sentry.start()
@@ -7150,7 +7150,7 @@ def main():
                             target=lambda: AutoHealEngine.heal_traceback(
                                 tb_to_heal,
                                 player=ui,
-                                speak=helios_ai_evo.speak,
+                                speak=helios_ai.speak,
                                 module_name=""
                             ),
                             daemon=True,
@@ -7172,7 +7172,7 @@ def main():
                     pass
             get_game_sentinel_manager().start_background_watchdog(
                 poll_interval=3.5,
-                speak_cb=helios_ai_evo.speak,
+                speak_cb=helios_ai.speak,
                 hud_cb=_game_hud_cb
             )
         except Exception as e_gs:
@@ -7182,13 +7182,13 @@ def main():
         try:
             from core.anticipatory_watcher import get_anticipatory_watcher
             watcher = get_anticipatory_watcher()
-            watcher.set_nudge_callback(lambda msg, cat: helios_ai_evo.speak(msg))
+            watcher.set_nudge_callback(lambda msg, cat: helios_ai.speak(msg))
             watcher.start()
         except Exception as e_watch:
             logger.debug(f"[AnticipatoryWatcher] Start error: {e_watch}")
 
         try:
-            asyncio.run(helios_ai_evo.run())
+            asyncio.run(helios_ai.run())
         except KeyboardInterrupt:
             print("\n🔴 Shutting down...")
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Helios-Ai Evo - macOS & Linux Uninstaller
+# Helios-Ai - macOS & Linux Uninstaller
 # ==============================================================================
 set -e
 
@@ -12,26 +12,26 @@ NC='\033[0m'
 
 echo -e "${RED}"
 echo "==============================================================="
-echo "               HELIOS-AI EVO - UNINSTALL WIZARD                   "
+echo "               HELIOS-AI HELIOS-AI - UNINSTALL WIZARD                   "
 echo "==============================================================="
 echo -e "${NC}"
 
 OS_TYPE="$(uname -s)"
-INSTALL_DIR="$HOME/.helios-ai-evo"
+INSTALL_DIR="$HOME/.helios-ai"
 
 # 1. Terminate running instances
-echo -e "${YELLOW}[1/4] Stopping active Helios-Ai Evo processes...${NC}"
+echo -e "${YELLOW}[1/4] Stopping active Helios-Ai processes...${NC}"
 pkill -f "main.py" 2>/dev/null || true
-pkill -f "Helios-AiEvo" 2>/dev/null || true
+pkill -f "Helios-Ai" 2>/dev/null || true
 
 # 2. Remove Shortcuts / Application Bundles
 echo -e "${YELLOW}[2/4] Removing system launchers & shortcuts...${NC}"
 if [ "$OS_TYPE" = "Darwin" ]; then
-    rm -rf "$HOME/Applications/Helios-Ai Evo.app" 2>/dev/null || true
+    rm -rf "$HOME/Applications/Helios-Ai.app" 2>/dev/null || true
     echo "Removed macOS Application bundle."
 else
-    rm -f "$HOME/.local/share/applications/helios-ai-evo.desktop" 2>/dev/null || true
-    rm -f "$HOME/.local/share/icons/hicolor/256x256/apps/helios-ai-evo.ico" 2>/dev/null || true
+    rm -f "$HOME/.local/share/applications/helios-ai.desktop" 2>/dev/null || true
+    rm -f "$HOME/.local/share/icons/hicolor/256x256/apps/helios-ai.ico" 2>/dev/null || true
     echo "Removed Linux desktop entry."
 fi
 
@@ -57,6 +57,6 @@ fi
 
 echo ""
 echo -e "${GREEN}===============================================================${NC}"
-echo -e "${GREEN}       Helios-Ai Evo has been cleanly uninstalled!               ${NC}"
+echo -e "${GREEN}       Helios-Ai has been cleanly uninstalled!               ${NC}"
 echo -e "${GREEN}===============================================================${NC}"
 echo ""

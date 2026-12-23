@@ -6,14 +6,14 @@ cwd = os.path.abspath(os.getcwd())
 if not os.path.exists(os.path.join(cwd, 'installer')):
     cwd = os.path.abspath(os.path.join(os.getcwd(), '..'))
 
-source_dir = os.path.join(cwd, 'dist', 'Helios-AiEvo')
+source_dir = os.path.join(cwd, 'dist', 'Helios-Ai')
 
 a = Analysis(
     [os.path.join(cwd, 'installer', 'install_wizard.py')],
     pathex=[],
     binaries=[],
     datas=[
-        (source_dir, 'Helios-AiEvo'),
+        (source_dir, 'Helios-Ai'),
         (os.path.join(cwd, 'assets'), 'assets')
     ],
     hiddenimports=['PyQt6', 'shutil', 'PyQt6.QtWebEngineWidgets', 'PyQt6.QtWebEngineCore'],
@@ -32,7 +32,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='Helios-AiEvo_Setup',
+    name='Helios-Ai_Setup',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

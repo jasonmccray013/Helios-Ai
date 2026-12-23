@@ -1,4 +1,4 @@
-"""Regression tests for Brahma-guided error/safety fixes (original Helios code)."""
+"""Regression tests for Helios-guided error/safety fixes (original Helios code)."""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 

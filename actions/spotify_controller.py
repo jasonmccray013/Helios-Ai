@@ -283,7 +283,7 @@ def spotify_controller(
             _open_url_in_chrome(direct_url)
             if player:
                 try:
-                    player.write_log(f"Helios-Ai Evo: Playing '{query}' in Google Chrome")
+                    player.write_log(f"Helios-Ai: Playing '{query}' in Google Chrome")
                 except Exception:
                     pass
             return f"Playing '{query}' in Google Chrome."
@@ -416,7 +416,7 @@ def _spotify_mcp_call(tool_name: str, arguments: dict | None = None) -> dict:
 
         init = request({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
             "protocolVersion": "2024-11-05", "capabilities": {},
-            "clientInfo": {"name": "helios-ai evo-spotify", "version": "1.0.0"},
+            "clientInfo": {"name": "helios-ai spotify", "version": "1.0.0"},
         }})
         if "error" in init:
             return {"success": False, "error": init["error"].get("message", "Spotify MCP initialization failed.")}
@@ -574,5 +574,5 @@ def _spotify_mcp_action(parameters: dict) -> str:
 
 
 def spotify_mcp_controller(parameters: dict | None = None) -> str:
-    """Explicit Spotify MCP entry point for the optional Evo feature."""
+    """Explicit Spotify MCP entry point for the optional Helios-Ai feature."""
     return _spotify_mcp_action(parameters or {})

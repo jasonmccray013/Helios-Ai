@@ -23,7 +23,7 @@ class IdentityService:
             },
             "assistant": {
                 "name": "Helios-Ai",
-                "application_name": "Helios-Ai Evo",
+                "application_name": "Helios-Ai",
                 "title": "Personal AI Assistant"
             },
             "behavior": {
@@ -72,8 +72,8 @@ class IdentityService:
         self.save()
 
     def get_application_name(self) -> str:
-        val = self.data["assistant"].get("application_name", "Helios-Ai Evo")
-        return val if val is not None else "Helios-Ai Evo"
+        val = self.data["assistant"].get("application_name", "Helios-Ai")
+        return val if val is not None else "Helios-Ai"
         
     def set_application_name(self, name: str):
         self.data["assistant"]["application_name"] = name
