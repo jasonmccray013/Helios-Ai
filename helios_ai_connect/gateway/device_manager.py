@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -26,19 +28,41 @@ class DeviceManager:
                 return
             try:
                 raw = json.loads(self.registry_path.read_text(encoding="utf-8"))
+                if not isinstance(raw, dict):
+                    raise ValueError("registry is not a JSON object")
+                devices = raw.get("devices", raw)
+                if not isinstance(devices, dict):
+                    raise ValueError("registry devices is not a JSON object")
             except Exception:
-                raw = {}
-            devices = raw.get("devices", raw) if isinstance(raw, dict) else {}
-            self._devices = {
-                device_id: DeviceRecord.from_dict(item)
-                for device_id, item in (devices or {}).items()
-                if isinstance(item, dict)
-            }
+                # Never load {} over a corrupt registry: quarantine the
+                # file so paired devices can be recovered by hand instead
+                # of being silently wiped by the next save().
+                quarantine = self.registry_path.with_name(
+                    f"{self.registry_path.name}.corrupt-{int(time.time())}"
+                )
+                try:
+                    os.replace(self.registry_path, quarantine)
+                except OSError:
+                    pass
+                self._devices = {}
+                return
+            self._devices = {}
+            for device_id, item in devices.items():
+                if not isinstance(item, dict):
+                    continue
+                record = DeviceRecord.from_dict(item)
+                # Nothing is connected at load time; stale online state
+                # from a previous run must not survive a restart.
+                record.online = False
+                record.connection_id = ""
+                self._devices[device_id] = record
 
     def save(self) -> None:
         with self._lock:
-            payload = {"devices": {device_id: record.to_dict() for device_id, record in self._devices.items()}}
-            self.registry_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+            payload = {"devices": {device_id: record.to_storage_dict() for device_id, record in self._devices.items()}}
+            tmp_path = self.registry_path.with_name(f".{self.registry_path.name}.tmp-{os.getpid()}")
+            tmp_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp_path, self.registry_path)
 
     def list_devices(self) -> list[dict[str, Any]]:
         with self._lock:
@@ -72,6 +96,7 @@ class DeviceManager:
                 return False
             record.revoked = True
             record.online = False
+            record.connection_id = ""
             record.last_seen = now_iso()
             self.save()
             return True
@@ -91,6 +116,8 @@ class DeviceManager:
     ) -> tuple[DeviceRecord, str]:
         with self._lock:
             device_id = generate_device_id(platform, name)
+            while device_id in self._devices:
+                device_id = generate_device_id(platform, name)
             secret = generate_device_secret()
             record = DeviceRecord(
                 device_id=device_id,

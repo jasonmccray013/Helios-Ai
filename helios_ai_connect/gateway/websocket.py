@@ -31,19 +31,58 @@ class ConnectionHub:
             self._socket_index[key] = ""
         return state
 
+    @staticmethod
+    def _reject_all(state: ConnectionState, error: str) -> None:
+        for future in state.pending.values():
+            if not future.done():
+                future.set_exception(RuntimeError(error))
+        state.pending.clear()
+
     async def register(self, websocket: WebSocket, device_id: str, *, role: str = "agent") -> ConnectionState:
         state = ConnectionState(websocket=websocket, device_id=device_id, role=role, authenticated=True)
         async with self._lock:
+            old = self._connections.get(device_id)
             self._connections[device_id] = state
             self._socket_index[id(websocket)] = device_id
+            if old is not None and old.websocket is not websocket:
+                self._socket_index.pop(id(old.websocket), None)
+                self._reject_all(old, "Device reconnected on a new connection.")
+            else:
+                old = None
+        if old is not None:
+            try:
+                await old.websocket.close(code=1000, reason="Replaced by a new connection.")
+            except Exception:
+                pass
         return state
 
     async def unregister(self, websocket: WebSocket) -> str:
         async with self._lock:
             device_id = self._socket_index.pop(id(websocket), "")
-            if device_id:
-                self._connections.pop(device_id, None)
+            if not device_id:
+                return ""
+            state = self._connections.get(device_id)
+            if state is None or state.websocket is not websocket:
+                # A newer connection already replaced this socket; the
+                # stale socket's disconnect must not evict it.
+                return ""
+            self._connections.pop(device_id, None)
+            self._reject_all(state, "Device disconnected.")
             return device_id
+
+    async def device_id_for(self, websocket: WebSocket) -> str:
+        async with self._lock:
+            device_id = self._socket_index.get(id(websocket), "")
+            state = self._connections.get(device_id) if device_id else None
+            if state is None or state.websocket is not websocket or not state.authenticated:
+                return ""
+            return device_id
+
+    async def discard_pending(self, device_id: str, request_id: str) -> None:
+        async with self._lock:
+            state = self._connections.get(str(device_id))
+            if state is not None:
+                state.pending.pop(request_id, None)
 
     async def get(self, device_id: str) -> ConnectionState | None:
         async with self._lock:
@@ -53,7 +92,10 @@ class ConnectionHub:
         state = await self.get(device_id)
         if state is None:
             return False
-        await state.websocket.send_json(message)
+        try:
+            await state.websocket.send_json(message)
+        except Exception:
+            return False
         return True
 
     async def broadcast_chat_message(self, message: dict[str, Any]) -> None:
@@ -105,7 +147,10 @@ class ConnectionHub:
 
     async def close_device(self, device_id: str, code: int = 1000, reason: str = "") -> bool:
         async with self._lock:
-            state = self._connections.get(str(device_id))
+            state = self._connections.pop(str(device_id), None)
+            if state is not None:
+                self._socket_index.pop(id(state.websocket), None)
+                self._reject_all(state, "Device connection closed.")
         if state is None:
             return False
         try:

@@ -14,6 +14,9 @@ class PairingManager:
         self.ttl_seconds = max(60, int(ttl_seconds))
         self._offers: dict[str, PairingOffer] = {}
         self._code_index: dict[str, str] = {}
+        self.max_code_attempts = 5
+        self._failed_code_attempts = 0
+        self._code_lockout_until = 0.0
 
     def _prune(self) -> None:
         now = time.time()
@@ -26,7 +29,11 @@ class PairingManager:
     def create_offer(self, host: str, port: int) -> PairingOffer:
         self._prune()
         token = generate_pairing_token()
+        while token in self._offers:
+            token = generate_pairing_token()
         code = f"{secrets.randbelow(1_000_000):06d}"
+        while code in self._code_index:
+            code = f"{secrets.randbelow(1_000_000):06d}"
         offer = PairingOffer(
             service=self.service_name,
             host=host,
@@ -45,10 +52,26 @@ class PairingManager:
 
     def get_offer_by_code(self, pairing_code: str) -> PairingOffer | None:
         self._prune()
-        token = self._code_index.get(str(pairing_code).strip())
-        if not token:
+        if time.time() < self._code_lockout_until:
             return None
-        return self._offers.get(token)
+        token = self._code_index.get(str(pairing_code or "").strip())
+        offer = self._offers.get(token) if token else None
+        if offer is None:
+            self._failed_code_attempts += 1
+            if self._failed_code_attempts >= self.max_code_attempts:
+                # Too many guesses at a 6-digit code: kill outstanding
+                # offers and lock code pairing briefly.
+                self._offers.clear()
+                self._code_index.clear()
+                self._failed_code_attempts = 0
+                self._code_lockout_until = time.time() + 60
+            return None
+        self._failed_code_attempts = 0
+        return offer
+
+    def consume(self, offer: PairingOffer) -> bool:
+        """Atomically consume an offer so it can pair exactly one device."""
+        return self.approve(offer.pairing_token) is not None
 
     def approve(self, pairing_token: str) -> PairingOffer | None:
         self._prune()

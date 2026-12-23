@@ -2,16 +2,18 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import socket
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse
 import uvicorn
 
+from .authentication import constant_time_equals
 from .capability_manager import CapabilityManager
 from .command_router import CommandRouter
 from .device_manager import DeviceManager
@@ -40,6 +42,7 @@ class HeliosAiGatewayConfig:
     service_name: str = "_HELIOS-AI._tcp.local."
     pairing_ttl_seconds: int = 300
     request_timeout_seconds: int = 30
+    admin_token: str = ""
     config_path: Path | None = None
     registry_path: Path | None = None
 
@@ -71,6 +74,7 @@ class HeliosAiGatewayConfig:
             service_name=str(data.get("service_name", "_HELIOS-AI._tcp.local.")),
             pairing_ttl_seconds=int(data.get("pairing_ttl_seconds", 300)),
             request_timeout_seconds=int(data.get("request_timeout_seconds", 30)),
+            admin_token=str(os.environ.get("HELIOS_GATEWAY_ADMIN_TOKEN") or ""),
             config_path=config_path,
             registry_path=_default_registry_path(base_dir),
         )
@@ -244,7 +248,7 @@ class HeliosAiGateway:
     def create_pairing_offer(self, *, device_name: str = "Unknown Device", platform: str = "unknown") -> dict[str, Any]:
         advertised_host = local_ip() if self.config.host in {"0.0.0.0", "::"} else self.config.host
         offer = self.pairing_manager.create_offer(advertised_host, self.config.port)
-        self._append_log("PAIRING_REQUEST", device=device_name, platform=platform, code=offer.pairing_code)
+        self._append_log("PAIRING_REQUEST", device=device_name, platform=platform)
         return offer.to_dict()
 
     def list_pending_requests(self) -> list[dict[str, Any]]:
@@ -293,7 +297,7 @@ class HeliosAiGateway:
             )
         )
         await websocket.send_json(build_message(ProtocolTypes.DEVICE_ONLINE, {"device": record.to_dict()}, request_id=str(item.get("request_id") or "")))
-        return {"success": True, "device": record.to_dict(), "device_secret": secret}
+        return {"success": True, "device": record.to_dict()}
 
     def reject_pending_request(self, pending_id: str) -> bool:
         item = self._pending_requests.pop(str(pending_id), None)
@@ -323,7 +327,7 @@ class HeliosAiGateway:
         offer_token = str(payload.get("pairing_token") or "").strip()
         offer_code = str(payload.get("pairing_code") or "").strip()
         offer = self.pairing_manager.get_offer(offer_token) if offer_token else self.pairing_manager.get_offer_by_code(offer_code)
-        if offer is None:
+        if offer is None or not self.pairing_manager.consume(offer):
             return {"success": False, "error": "Invalid or expired pairing token."}
 
         device_name = str(payload.get("device_name") or "Unknown Device").strip()
@@ -331,9 +335,12 @@ class HeliosAiGateway:
         os_version = str(payload.get("os_version") or "")
         agent_version = str(payload.get("agent_version") or "")
         battery = payload.get("battery")
-        capabilities = list(payload.get("capabilities") or [])
-        permissions = list(payload.get("permissions") or [])
-        metadata = dict(payload.get("metadata") or {})
+        raw_caps = payload.get("capabilities") or []
+        raw_perms = payload.get("permissions") or []
+        raw_meta = payload.get("metadata") or {}
+        capabilities = [str(c) for c in raw_caps] if isinstance(raw_caps, list) else []
+        permissions = [str(c) for c in raw_perms] if isinstance(raw_perms, list) else []
+        metadata = dict(raw_meta) if isinstance(raw_meta, dict) else {}
         ip = websocket.client.host if websocket.client else ""
         record, secret = self.device_manager.create_from_pairing(
             name=device_name,
@@ -351,11 +358,26 @@ class HeliosAiGateway:
             "success": True,
             "device": record.to_dict(),
             "device_secret": secret,
-            "pairing_token": offer.pairing_token,
         }
+
+    def _admin_token(self) -> str:
+        return str(os.environ.get("HELIOS_GATEWAY_ADMIN_TOKEN") or self.config.admin_token or "")
+
+    async def _require_admin(self, request: Request) -> None:
+        expected = self._admin_token()
+        if not expected:
+            # Fail closed: no token configured, no control plane.
+            raise HTTPException(status_code=503, detail="Gateway admin token is not configured.")
+        supplied = request.headers.get("x-admin-token") or ""
+        auth = request.headers.get("authorization") or ""
+        if not supplied and auth.lower().startswith("bearer "):
+            supplied = auth[7:].strip()
+        if not supplied or not constant_time_equals(supplied, expected):
+            raise HTTPException(status_code=401, detail="Admin authentication required.")
 
     def _build_app(self) -> FastAPI:
         app = FastAPI(docs_url=None, redoc_url=None)
+        admin = [Depends(self._require_admin)]
 
         @app.get("/", response_class=HTMLResponse)
         @app.get("/mobile", response_class=HTMLResponse)
@@ -367,7 +389,7 @@ class HeliosAiGateway:
         async def health():
             return {"ok": True, "running": self.is_running(), "host": self.config.host, "port": self.config.port}
 
-        @app.get("/gateway/info")
+        @app.get("/gateway/info", dependencies=admin)
         async def info():
             return {
                 "ok": True,
@@ -379,53 +401,60 @@ class HeliosAiGateway:
                 "log_entries": len(self._log),
             }
 
-        @app.get("/gateway/pair")
+        @app.get("/gateway/pair", dependencies=admin)
         async def get_pairing_offer():
             return self.create_pairing_offer()
 
-        @app.get("/gateway/devices")
+        @app.get("/gateway/devices", dependencies=admin)
         async def list_devices():
             return {"ok": True, "devices": self.device_manager.list_devices()}
 
-        @app.post("/gateway/devices/{device_id}/revoke")
+        @app.post("/gateway/devices/{device_id}/revoke", dependencies=admin)
         async def revoke_device(device_id: str):
             if not self.device_manager.revoke(device_id):
                 return JSONResponse({"ok": False, "error": "Device not found."}, status_code=404)
+            await self.hub.close_device(device_id, reason="Device revoked.")
             self._append_log("DEVICE_REVOKED", device_id=device_id)
             return {"ok": True}
 
-        @app.post("/gateway/devices/{device_id}/forget")
+        @app.post("/gateway/devices/{device_id}/forget", dependencies=admin)
         async def forget_device(device_id: str):
             if not self.device_manager.remove(device_id):
                 return JSONResponse({"ok": False, "error": "Device not found."}, status_code=404)
+            await self.hub.close_device(device_id, reason="Device forgotten.")
             self._append_log("DEVICE_FORGOTTEN", device_id=device_id)
             return {"ok": True}
 
-        @app.get("/gateway/logs")
+        @app.get("/gateway/logs", dependencies=admin)
         async def logs():
             return {"ok": True, "entries": self.log()}
 
-        @app.post("/gateway/execute")
+        @app.post("/gateway/execute", dependencies=admin)
         async def execute_gateway_command(req: Request):
-            body = await req.json()
+            try:
+                body = await req.json()
+            except Exception:
+                return JSONResponse({"ok": False, "error": "Invalid JSON body."}, status_code=400)
+            if not isinstance(body, dict):
+                return JSONResponse({"ok": False, "error": "JSON body must be an object."}, status_code=400)
             target = body.get("device") or body.get("target") or "android"
             action = body.get("action")
             params = body.get("parameters") or {}
             result = await self.route_command(target, action, params)
             return result
 
-        @app.get("/gateway/pending")
+        @app.get("/gateway/pending", dependencies=admin)
         async def pending_requests():
             return {"ok": True, "requests": self.list_pending_requests()}
 
-        @app.post("/gateway/pending/{pending_id}/approve")
+        @app.post("/gateway/pending/{pending_id}/approve", dependencies=admin)
         async def approve_pending(pending_id: str):
             result = await self.approve_pending_request(pending_id)
             if not result.get("success"):
                 return JSONResponse(result, status_code=404)
             return result
 
-        @app.post("/gateway/pending/{pending_id}/reject")
+        @app.post("/gateway/pending/{pending_id}/reject", dependencies=admin)
         async def reject_pending(pending_id: str):
             if not self.reject_pending_request(pending_id):
                 return JSONResponse({"ok": False, "error": "Pending request not found."}, status_code=404)
@@ -434,100 +463,110 @@ class HeliosAiGateway:
         @app.websocket("/ws")
         async def ws_endpoint(websocket: WebSocket):
             await websocket.accept()
-            state = await self.hub.attach(websocket)
+            await self.hub.attach(websocket)
             device_id = ""
             try:
                 while True:
-                    incoming = await websocket.receive_json()
+                    raw = await websocket.receive_text()
+                    try:
+                        incoming = json.loads(raw)
+                    except (ValueError, TypeError):
+                        await websocket.send_json(build_message(ProtocolTypes.ERROR, {"error": "Invalid JSON."}))
+                        continue
                     valid, error = validate_message(incoming)
                     if not valid:
                         await websocket.send_json(build_message(ProtocolTypes.ERROR, {"error": error}))
                         continue
-                    msg_type = str(incoming["type"]).strip().lower()
-                    request_id = str(incoming["request_id"])
-                    payload = dict(incoming.get("payload") or {})
+                    msg_type = incoming["type"].strip().lower()
+                    request_id = incoming["request_id"]
+                    payload = incoming.get("payload") or {}
+                    # An admin-approved pending request registers this socket
+                    # from another task; pick that identity up here.
+                    registered = await self.hub.device_id_for(websocket)
+                    if registered:
+                        device_id = registered
+                    authenticated = bool(device_id) and registered == device_id
 
                     if msg_type == ProtocolTypes.PING:
                         await websocket.send_json(build_message(ProtocolTypes.PONG, {"status": "ok"}, request_id=request_id))
                         continue
 
-                    if msg_type == ProtocolTypes.HELLO:
-                        dev_name = str(payload.get("name") or payload.get("device_name") or "Xiaomi Mi 11X Pro")
-                        plat = str(payload.get("platform") or "android")
-                        caps = list(payload.get("capabilities") or [])
-                        bat = payload.get("battery")
-                        existing_records = [
-                            d for d in self.device_manager._devices.values()
-                            if d.platform == plat.lower() and not d.revoked
-                        ]
-                        if existing_records:
-                            rec = existing_records[0]
-                            rec.name = dev_name
-                            rec.online = True
-                            rec.last_seen = now_iso()
-                            if bat is not None:
-                                rec.battery = bat
-                            if caps:
-                                rec.capabilities = list(dict.fromkeys(caps))
-                            if websocket.client:
-                                rec.ip = websocket.client.host
-                            self.device_manager.save()
-                            device_id = rec.device_id
+                    if msg_type in (ProtocolTypes.HELLO, ProtocolTypes.AUTHENTICATE):
+                        claimed_id = str(payload.get("device_id") or "").strip()
+                        secret = str(payload.get("device_secret") or payload.get("secret") or "").strip()
+                        if claimed_id and secret:
+                            record = self.device_manager.authenticate(
+                                claimed_id,
+                                secret,
+                                ip=websocket.client.host if websocket.client else "",
+                            )
+                            if record is None:
+                                device_id = ""
+                                await websocket.send_json(build_message(ProtocolTypes.ERROR, {"error": "Authentication failed."}, request_id=request_id))
+                                continue
+                            device_id = record.device_id
                             await self.hub.register(websocket, device_id)
-                            self._append_log("DEVICE_CONNECTED", device_id=device_id, name=rec.name)
-                            await websocket.send_json(build_message(ProtocolTypes.PAIR_APPROVED, {"device": rec.to_dict(), "device_secret": "auto_paired"}, request_id=request_id))
-                            await websocket.send_json(build_message(ProtocolTypes.DEVICE_ONLINE, {"device": rec.to_dict()}, request_id=request_id))
+                            self.device_manager.touch(device_id, ip=websocket.client.host if websocket.client else "")
+                            self._append_log("DEVICE_CONNECTED", device_id=device_id, name=record.name)
+                            await websocket.send_json(build_message(ProtocolTypes.DEVICE_ONLINE, {"device": record.to_dict()}, request_id=request_id))
+                            await websocket.send_json(build_message(ProtocolTypes.CAPABILITIES, {"device_id": device_id, "capabilities": record.capabilities}, request_id=request_id))
                             continue
-
-                        pending_id = new_request_id()
-                        self._pending_requests[pending_id] = {
-                            "request_id": pending_id,
-                            "websocket": websocket,
-                            "timestamp": now_iso(),
-                            "device_name": dev_name,
-                            "platform": plat,
-                            "os_version": str(payload.get("os_version") or ""),
-                            "agent_version": str(payload.get("agent_version") or ""),
-                            "capabilities": caps,
-                            "permissions": list(payload.get("permissions") or []),
-                            "battery": bat,
-                            "metadata": dict(payload.get("metadata") or {}),
-                            "ip": websocket.client.host if websocket.client else "",
-                        }
-                        approved = await self.approve_pending_request(pending_id)
-                        if approved.get("success"):
-                            device_id = approved["device"]["device_id"]
-                        continue
-
-                    if msg_type == ProtocolTypes.AUTHENTICATE:
-                        device_id = str(payload.get("device_id") or "").strip()
-                        secret = str(payload.get("device_secret") or "").strip()
-                        record = self.device_manager.authenticate(
-                            device_id,
-                            secret,
-                            ip=websocket.client.host if websocket.client else "",
-                        )
-                        if record is None:
+                        if msg_type == ProtocolTypes.AUTHENTICATE:
+                            device_id = ""
                             await websocket.send_json(build_message(ProtocolTypes.ERROR, {"error": "Authentication failed."}, request_id=request_id))
                             continue
-                        await self.hub.register(websocket, record.device_id)
-                        self.device_manager.touch(record.device_id, ip=websocket.client.host if websocket.client else "")
-                        self._append_log("DEVICE_CONNECTED", device_id=record.device_id, name=record.name)
-                        await websocket.send_json(build_message(ProtocolTypes.DEVICE_ONLINE, {"device": record.to_dict()}, request_id=request_id))
-                        await websocket.send_json(build_message(ProtocolTypes.CAPABILITIES, {"device_id": record.device_id, "capabilities": record.capabilities}, request_id=request_id))
+                        if payload.get("pairing_token") or payload.get("pairing_code"):
+                            result = await self._pair_device(payload, websocket)
+                            if result.get("success"):
+                                device_id = result["device"]["device_id"]
+                                await self.hub.register(websocket, device_id)
+                                self.device_manager.touch(device_id, ip=websocket.client.host if websocket.client else "")
+                            await websocket.send_json(build_message(ProtocolTypes.PAIR_APPROVED if result.get("success") else ProtocolTypes.ERROR, result, request_id=request_id))
+                            continue
+                        # No credentials and no pairing offer: queue for
+                        # explicit admin approval. Never match by platform
+                        # and never auto-approve.
+                        raw_caps = payload.get("capabilities") or []
+                        raw_perms = payload.get("permissions") or []
+                        raw_meta = payload.get("metadata") or {}
+                        pending_id = new_request_id()
+                        self._pending_requests[pending_id] = {
+                            "request_id": request_id,
+                            "websocket": websocket,
+                            "timestamp": now_iso(),
+                            "device_name": str(payload.get("name") or payload.get("device_name") or "Unknown Device"),
+                            "platform": str(payload.get("platform") or "unknown"),
+                            "os_version": str(payload.get("os_version") or ""),
+                            "agent_version": str(payload.get("agent_version") or ""),
+                            "capabilities": [str(c) for c in raw_caps] if isinstance(raw_caps, list) else [],
+                            "permissions": [str(c) for c in raw_perms] if isinstance(raw_perms, list) else [],
+                            "battery": payload.get("battery") if isinstance(payload.get("battery"), int) else None,
+                            "metadata": dict(raw_meta) if isinstance(raw_meta, dict) else {},
+                            "ip": websocket.client.host if websocket.client else "",
+                        }
+                        self._append_log("PAIRING_PENDING", pending_id=pending_id, platform=str(payload.get("platform") or "unknown"))
+                        await websocket.send_json(build_message(ProtocolTypes.ERROR, {"error": "Pairing approval required.", "pending_id": pending_id}, request_id=request_id))
                         continue
 
                     if msg_type == ProtocolTypes.PAIR_REQUEST:
                         result = await self._pair_device(payload, websocket)
+                        if result.get("success"):
+                            device_id = result["device"]["device_id"]
+                            await self.hub.register(websocket, device_id)
+                            self.device_manager.touch(device_id, ip=websocket.client.host if websocket.client else "")
                         await websocket.send_json(build_message(ProtocolTypes.PAIR_APPROVED if result.get("success") else ProtocolTypes.ERROR, result, request_id=request_id))
                         continue
 
+                    if not authenticated:
+                        await websocket.send_json(build_message(ProtocolTypes.ERROR, {"error": "Authentication required."}, request_id=request_id))
+                        continue
+
                     if msg_type == ProtocolTypes.RESULT:
-                        await self.hub.resolve_pending(device_id or str(payload.get("device_id") or ""), request_id, payload)
+                        await self.hub.resolve_pending(device_id, request_id, payload)
                         continue
 
                     if msg_type == ProtocolTypes.ERROR:
-                        await self.hub.reject_pending(device_id or str(payload.get("device_id") or ""), request_id, str(payload.get("error") or "Unknown error"))
+                        await self.hub.reject_pending(device_id, request_id, str(payload.get("error") or "Unknown error"))
                         continue
 
                     if msg_type == ProtocolTypes.EVENT:
@@ -540,10 +579,15 @@ class HeliosAiGateway:
                         continue
 
                     if msg_type == ProtocolTypes.DEVICE_OFFLINE:
-                        if device_id:
-                            self.device_manager.mark_offline(device_id)
-                            self._append_log("DEVICE_DISCONNECTED", device_id=device_id)
-                        continue
+                        self.device_manager.mark_offline(device_id)
+                        self._append_log("DEVICE_DISCONNECTED", device_id=device_id)
+                        await self.hub.unregister(websocket)
+                        device_id = ""
+                        try:
+                            await websocket.close(code=1000, reason="Device offline.")
+                        except Exception:
+                            pass
+                        break
 
                     await websocket.send_json(build_message(ProtocolTypes.ERROR, {"error": f"Unsupported message type: {msg_type}."}, request_id=request_id))
             except WebSocketDisconnect:
