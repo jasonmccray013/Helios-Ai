@@ -21,13 +21,13 @@ BASE_DIR        = get_base_dir()
 API_CONFIG_PATH = get_user_data_dir() / "config" / "api_keys.json"
 
 
-PLANNER_PROMPT = """You are the planning module of Helios-Ai Evo, an autonomous, self-evolving AI assistant.
+PLANNER_PROMPT = """You are the planning module of Helios-Ai, an autonomous, self-evolving AI assistant.
 Your job: break any user goal into a sequence of steps using ONLY the tools listed below.
 
 ABSOLUTE RULES:
 - NEVER use generated_code or write Python scripts directly.
 - NEVER reference previous step results in parameters. Every step is independent.
-- AUTONOMOUS SELF-EVOLUTION: When the user asks to create, build, or add a skill/feature, OR when the user asks for a capability, specialized query, calculation, or automation not covered by any available tool, use skill_forge with action="forge", goal="<the required capability>", and skill_name="<descriptive_name>". Helios-Ai Evo will autonomously synthesize, sandbox-test in Crucible, and hot-load the new capability on the fly.
+- AUTONOMOUS SELF-EVOLUTION: When the user asks to create, build, or add a skill/feature, OR when the user asks for a capability, specialized query, calculation, or automation not covered by any available tool, use skill_forge with action="forge", goal="<the required capability>", and skill_name="<descriptive_name>". Helios-Ai will autonomously synthesize, sandbox-test in Crucible, and hot-load the new capability on the fly.
 - Use web_search for ANY information retrieval, research, or current data.
 - Use pdf_document to create, compile, or generate PDF files (NEVER use file_controller for .pdf files).
 - Use word_document to create or generate Word (.docx) documents.
@@ -225,13 +225,13 @@ call_screening
   action: "start" | "take_over" | "hang_up" (required)
   caller: string (optional)
   app: string (optional)
-  Answering a call always requires the user to confirm on the Helios-Ai Evo HUD.
+  Answering a call always requires the user to confirm on the Helios-Ai HUD.
 
 skill_forge
   action: "forge" | "list" (required)
   goal: string (for forge)
   skill_name: string (optional)
-  Use whenever user asks to create a new skill or feature, OR whenever a task cannot be solved by any existing tool. Helios-Ai Evo will autonomously synthesize, sandbox-verify in Crucible, and hot-load the feature.
+  Use whenever user asks to create a new skill or feature, OR whenever a task cannot be solved by any existing tool. Helios-Ai will autonomously synthesize, sandbox-verify in Crucible, and hot-load the feature.
 
 dynamic_skill
   action: "list" | "run" (required)

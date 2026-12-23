@@ -1,6 +1,6 @@
 """
 features/study_guard.py
-Hot-loaded dynamic feature for Helios-Ai Evo: StudyGuard & Focus Sentinel.
+Hot-loaded dynamic feature for Helios-Ai: StudyGuard & Focus Sentinel.
 """
 
 from typing import Any, Dict

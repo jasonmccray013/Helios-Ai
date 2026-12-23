@@ -8,8 +8,8 @@ from core.learned_rules import LearnedRulesEngine
 from core.dynamic_registry import DynamicToolRegistry
 
 
-def test_planner_prompt_has_helios_ai_evo_rebrand_and_rules():
-    assert "Helios-Ai Evo" in PLANNER_PROMPT
+def test_planner_prompt_has_helios_ai_rebrand_and_rules():
+    assert "Helios-Ai" in PLANNER_PROMPT
     assert "Helios-Ai - Lite" not in PLANNER_PROMPT
     assert "Echo HUD" not in PLANNER_PROMPT
     assert "AUTONOMOUS SELF-EVOLUTION" in PLANNER_PROMPT
@@ -234,7 +234,7 @@ def test_secret_bug_test_resolution_by_traceback():
 
     fake_secret_tb = (
         'Traceback (most recent call last):\n'
-        '  File "D:\\titech\\helios-ai\\secret_bug_test.py", line 125, in run_data_pipeline\n'
+        '  File "D:\\helios-ai\\secret_bug_test.py", line 125, in run_data_pipeline\n'
         '    node_throughput = packets / workers\n'
         'ZeroDivisionError: division by zero'
     )
