@@ -1,4 +1,4 @@
-package com.helios-ai.connect.ui
+package com.heliosai.connect.ui
 
 import android.Manifest
 import android.content.Intent
@@ -52,15 +52,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
-import com.helios-ai.connect.Helios-AiConnectForegroundService
-import com.helios-ai.connect.core.AgentStateStore
-import com.helios-ai.connect.core.ConnectionState
-import com.helios-ai.connect.core.DeviceCredential
-import com.helios-ai.connect.core.GatewayEndpoint
-import com.helios-ai.connect.core.PairingOffer
-import com.helios-ai.connect.network.Helios-AiGatewayDiscovery
-import com.helios-ai.connect.pairing.PairingPayloadParser
-import com.helios-ai.connect.pairing.PairingStorage
+import com.heliosai.connect.HeliosAiConnectForegroundService
+import com.heliosai.connect.core.AgentStateStore
+import com.heliosai.connect.core.ConnectionState
+import com.heliosai.connect.core.DeviceCredential
+import com.heliosai.connect.core.GatewayEndpoint
+import com.heliosai.connect.core.PairingOffer
+import com.heliosai.connect.network.HeliosAiGatewayDiscovery
+import com.heliosai.connect.pairing.PairingPayloadParser
+import com.heliosai.connect.pairing.PairingStorage
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -102,14 +102,14 @@ fun HolographicBackground() {
 }
 
 @Composable
-fun Helios-AiConnectApp(
+fun HeliosAiConnectApp(
     onRequestCameraPermission: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onStartService: () -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val discovery = remember { Helios-AiGatewayDiscovery(context) }
+    val discovery = remember { HeliosAiGatewayDiscovery(context) }
     val storage = remember { PairingStorage(context) }
     val connectionState by AgentStateStore.connectionState.collectAsState()
     val gateway by AgentStateStore.gateway.collectAsState()
@@ -270,8 +270,8 @@ fun Helios-AiConnectApp(
                         logs = logs,
                         status = status,
                         onDisconnect = {
-                            context.startService(Intent(context, Helios-AiConnectForegroundService::class.java).apply {
-                                action = Helios-AiConnectForegroundService.ACTION_STOP
+                            context.startService(Intent(context, HeliosAiConnectForegroundService::class.java).apply {
+                                action = HeliosAiConnectForegroundService.ACTION_STOP
                             })
                             navController.navigate("welcome") { popUpTo(0) }
                         },
@@ -290,9 +290,9 @@ fun Helios-AiConnectApp(
                 ChatScreen(
                     onBack = { navController.popBackStack() },
                     onSendMessage = { text ->
-                        val intent = Intent(context, Helios-AiConnectForegroundService::class.java).apply {
-                            action = Helios-AiConnectForegroundService.ACTION_SEND_CHAT
-                            putExtra(Helios-AiConnectForegroundService.EXTRA_CHAT_TEXT, text)
+                        val intent = Intent(context, HeliosAiConnectForegroundService::class.java).apply {
+                            action = HeliosAiConnectForegroundService.ACTION_SEND_CHAT
+                            putExtra(HeliosAiConnectForegroundService.EXTRA_CHAT_TEXT, text)
                         }
                         context.startService(intent)
                     }
@@ -440,7 +440,7 @@ private fun DiscoveryScreen(
     status: String,
     error: String?,
     onConnect: (() -> Unit)?,
-    onFindHelios-Ai: () -> Unit,
+    onFindHeliosAi: () -> Unit,
     onScanQr: () -> Unit,
     onEnterIp: () -> Unit,
 ) {
@@ -470,7 +470,7 @@ private fun DiscoveryScreen(
             Button(onClick = onConnect, modifier = Modifier.fillMaxWidth()) { Text("Connect") }
             Spacer(Modifier.height(12.dp))
         }
-        Button(onClick = onFindHelios-Ai, modifier = Modifier.fillMaxWidth()) { Text("Find Helios-Ai") }
+        Button(onClick = onFindHeliosAi, modifier = Modifier.fillMaxWidth()) { Text("Find Helios-Ai") }
         Spacer(Modifier.height(12.dp))
         FilledTonalButton(onClick = onScanQr, modifier = Modifier.fillMaxWidth()) { Text("Scan QR") }
         Spacer(Modifier.height(12.dp))

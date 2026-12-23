@@ -1,4 +1,4 @@
-package com.helios-ai.connect.accessibility
+package com.heliosai.connect.accessibility
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
@@ -7,9 +7,9 @@ import android.graphics.Rect
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
-import com.helios-ai.connect.core.AgentStateStore
+import com.heliosai.connect.core.AgentStateStore
 
-class Helios-AiAccessibilityService : AccessibilityService() {
+class HeliosAiAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         // Intentionally left blank for now.
     }
@@ -109,6 +109,6 @@ class Helios-AiAccessibilityService : AccessibilityService() {
     }
     
     companion object {
-        var instance: Helios-AiAccessibilityService? = null
+        var instance: HeliosAiAccessibilityService? = null
     }
 }

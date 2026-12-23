@@ -1,4 +1,4 @@
-package com.helios-ai.connect.ui
+package com.heliosai.connect.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,8 +23,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.helios-ai.connect.core.AgentStateStore
-import com.helios-ai.connect.core.ChatMessage
+import com.heliosai.connect.core.AgentStateStore
+import com.heliosai.connect.core.ChatMessage
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date

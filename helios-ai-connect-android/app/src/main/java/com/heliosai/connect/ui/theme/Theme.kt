@@ -1,11 +1,11 @@
-package com.helios-ai.connect.ui.theme
+package com.heliosai.connect.ui.theme
 
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-private val Helios-AiDarkColors = darkColorScheme(
+private val HeliosAiDarkColors = darkColorScheme(
     primary = Color(0xFFFFFFFF),
     onPrimary = Color.Black,
     secondary = Color(0xFF00E5FF),
@@ -18,9 +18,9 @@ private val Helios-AiDarkColors = darkColorScheme(
 )
 
 @Composable
-fun Helios-AiConnectTheme(content: @Composable () -> Unit) {
+fun HeliosAiConnectTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = Helios-AiDarkColors,
+        colorScheme = HeliosAiDarkColors,
         typography = androidx.compose.material3.Typography(),
         content = content,
     )

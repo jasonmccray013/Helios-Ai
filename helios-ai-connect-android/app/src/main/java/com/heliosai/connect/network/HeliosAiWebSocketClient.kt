@@ -1,17 +1,17 @@
-package com.helios-ai.connect.network
+package com.heliosai.connect.network
 
 import android.content.Context
 import android.os.SystemClock
-import com.helios-ai.connect.commands.DeviceCommandHandler
-import com.helios-ai.connect.core.AgentStateStore
-import com.helios-ai.connect.core.Helios-AiProtocol
-import com.helios-ai.connect.core.ChatMessage
-import com.helios-ai.connect.core.ConnectionState
-import com.helios-ai.connect.core.DeviceCredential
-import com.helios-ai.connect.core.DeviceSnapshot
-import com.helios-ai.connect.core.GatewayEndpoint
-import com.helios-ai.connect.core.PairingOffer
-import com.helios-ai.connect.pairing.PairingStorage
+import com.heliosai.connect.commands.DeviceCommandHandler
+import com.heliosai.connect.core.AgentStateStore
+import com.heliosai.connect.core.HeliosAiProtocol
+import com.heliosai.connect.core.ChatMessage
+import com.heliosai.connect.core.ConnectionState
+import com.heliosai.connect.core.DeviceCredential
+import com.heliosai.connect.core.DeviceSnapshot
+import com.heliosai.connect.core.GatewayEndpoint
+import com.heliosai.connect.core.PairingOffer
+import com.heliosai.connect.pairing.PairingStorage
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.WebSocket
@@ -22,7 +22,7 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 import kotlin.math.min
 
-class Helios-AiWebSocketClient(
+class HeliosAiWebSocketClient(
     private val context: Context,
     private val storage: PairingStorage,
     private val commandHandler: DeviceCommandHandler,
@@ -60,7 +60,7 @@ class Helios-AiWebSocketClient(
         socket?.close(1000, "Reconnecting")
         socket = client.newWebSocket(
             Request.Builder().url("ws://${endpoint.host}:${endpoint.port}/ws").build(),
-            Helios-AiSocketListener(),
+            HeliosAiSocketListener(),
         )
     }
 
@@ -128,7 +128,7 @@ class Helios-AiWebSocketClient(
     }
 
     private fun sendHello() {
-        send(Helios-AiProtocol.hello(buildSnapshot()))
+        send(HeliosAiProtocol.hello(buildSnapshot()))
         AgentStateStore.setStatus("Awaiting approval")
     }
 
@@ -140,7 +140,7 @@ class Helios-AiWebSocketClient(
         val snapshot = buildSnapshot().toJson()
             .put("pairing_token", offer.pairingToken)
             .put("pairing_code", offer.pairingCode)
-        send(Helios-AiProtocol.envelope(Helios-AiProtocol.PAIR_REQUEST, snapshot))
+        send(HeliosAiProtocol.envelope(HeliosAiProtocol.PAIR_REQUEST, snapshot))
         AgentStateStore.setStatus("Pairing request sent")
     }
 
@@ -151,7 +151,7 @@ class Helios-AiWebSocketClient(
             return
         }
         currentCredential = credential
-        send(Helios-AiProtocol.authenticate(credential))
+        send(HeliosAiProtocol.authenticate(credential))
         AgentStateStore.setStatus("Authenticating")
     }
 
@@ -166,8 +166,8 @@ class Helios-AiWebSocketClient(
             }
         }
         val result = commandHandler.handle(action, parameterMap)
-        val response = Helios-AiProtocol.envelope(
-            Helios-AiProtocol.RESULT,
+        val response = HeliosAiProtocol.envelope(
+            HeliosAiProtocol.RESULT,
             result.toJson(),
             requestId = requestId,
         )
@@ -194,7 +194,7 @@ class Helios-AiWebSocketClient(
         sendAuthenticate()
     }
 
-    private inner class Helios-AiSocketListener : WebSocketListener() {
+    private inner class HeliosAiSocketListener : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
             socket = webSocket
             reconnectAttempt = 0
@@ -213,25 +213,25 @@ class Helios-AiWebSocketClient(
                 val root = JSONObject(text)
                 val type = root.optString("type")
                 when (type) {
-                    Helios-AiProtocol.PAIR_REQUEST -> {
+                    HeliosAiProtocol.PAIR_REQUEST -> {
                         AgentStateStore.setStatus("Waiting for approval")
                     }
-                    Helios-AiProtocol.PAIR_APPROVED -> handlePairApproved(root)
-                    Helios-AiProtocol.DEVICE_ONLINE -> {
+                    HeliosAiProtocol.PAIR_APPROVED -> handlePairApproved(root)
+                    HeliosAiProtocol.DEVICE_ONLINE -> {
                         AgentStateStore.setConnectionState(ConnectionState.CONNECTED)
                         AgentStateStore.setStatus("Connected")
                     }
-                    Helios-AiProtocol.CAPABILITIES -> {
+                    HeliosAiProtocol.CAPABILITIES -> {
                         AgentStateStore.addLog("Capabilities synced")
                     }
-                    Helios-AiProtocol.EXECUTE -> handleCommandMessage(root)
-                    Helios-AiProtocol.PING -> {
-                        send(Helios-AiProtocol.envelope(Helios-AiProtocol.PONG, JSONObject().put("status", "ok"), requestId = root.optString("request_id")))
+                    HeliosAiProtocol.EXECUTE -> handleCommandMessage(root)
+                    HeliosAiProtocol.PING -> {
+                        send(HeliosAiProtocol.envelope(HeliosAiProtocol.PONG, JSONObject().put("status", "ok"), requestId = root.optString("request_id")))
                     }
-                    Helios-AiProtocol.ERROR -> {
+                    HeliosAiProtocol.ERROR -> {
                         AgentStateStore.setError(root.optJSONObject("payload")?.optString("error"))
                     }
-                    Helios-AiProtocol.CHAT_MESSAGE -> {
+                    HeliosAiProtocol.CHAT_MESSAGE -> {
                         val payload = root.optJSONObject("payload") ?: return
                         val role = payload.optString("role", "system")
                         val text = payload.optString("text", "")
@@ -268,7 +268,7 @@ class Helios-AiWebSocketClient(
     }
 
     fun sendChatMessage(text: String) {
-        val payload = Helios-AiProtocol.chatMessage(text)
+        val payload = HeliosAiProtocol.chatMessage(text)
         val msgId = payload.getString("request_id")
         val timestamp = System.currentTimeMillis()
         val pending = ChatMessage(msgId, "user", text, timestamp, "Sending...")

@@ -1,6 +1,6 @@
-package com.helios-ai.connect.pairing
+package com.heliosai.connect.pairing
 
-import com.helios-ai.connect.core.PairingOffer
+import com.heliosai.connect.core.PairingOffer
 import org.json.JSONObject
 
 object PairingPayloadParser {

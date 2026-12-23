@@ -1,4 +1,4 @@
-package com.helios-ai.connect.device
+package com.heliosai.connect.device
 
 import android.content.Context
 import android.content.Intent

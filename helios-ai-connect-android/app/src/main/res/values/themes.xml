@@ -1,5 +1,5 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <style name="Theme.Helios-AiConnect" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+    <style name="Theme.HeliosAiConnect" parent="Theme.MaterialComponents.DayNight.NoActionBar">
         <item name="android:statusBarColor">#020305</item>
         <item name="android:navigationBarColor">#020305</item>
         <item name="android:windowBackground">#020305</item>

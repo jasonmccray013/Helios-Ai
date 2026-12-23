@@ -1,4 +1,4 @@
-package com.helios-ai.connect
+package com.heliosai.connect
 
 import android.Manifest
 import android.content.Intent
@@ -9,10 +9,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
-import com.helios-ai.connect.core.AgentStateStore
-import com.helios-ai.connect.pairing.PairingStorage
-import com.helios-ai.connect.ui.Helios-AiConnectApp
-import com.helios-ai.connect.ui.theme.Helios-AiConnectTheme
+import com.heliosai.connect.core.AgentStateStore
+import com.heliosai.connect.pairing.PairingStorage
+import com.heliosai.connect.ui.HeliosAiConnectApp
+import com.heliosai.connect.ui.theme.HeliosAiConnectTheme
 
 class MainActivity : ComponentActivity() {
     private lateinit var storage: PairingStorage
@@ -42,7 +42,7 @@ class MainActivity : ComponentActivity() {
         storage.loadGatewayHint()?.let {
             AgentStateStore.setPairingOffer(it)
             AgentStateStore.setGateway(
-                com.helios-ai.connect.core.GatewayEndpoint(
+                com.heliosai.connect.core.GatewayEndpoint(
                     name = "Helios-Ai PC",
                     host = it.host,
                     port = it.port,
@@ -52,8 +52,8 @@ class MainActivity : ComponentActivity() {
         maybeStartService()
         ensureCameraPermission()
         setContent {
-            Helios-AiConnectTheme {
-                Helios-AiConnectApp(
+            HeliosAiConnectTheme {
+                HeliosAiConnectApp(
                     onRequestCameraPermission = {
                         cameraPermission.launch(Manifest.permission.CAMERA)
                     },
@@ -89,7 +89,7 @@ class MainActivity : ComponentActivity() {
     private fun startGatewayService() {
         val endpoint = AgentStateStore.gateway.value
         if (endpoint != null || AgentStateStore.credential.value != null) {
-            val intent = Intent(this, Helios-AiConnectForegroundService::class.java)
+            val intent = Intent(this, HeliosAiConnectForegroundService::class.java)
             ContextCompat.startForegroundService(this, intent)
         }
     }

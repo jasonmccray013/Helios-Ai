@@ -1,4 +1,4 @@
-package com.helios-ai.connect.commands
+package com.heliosai.connect.commands
 
 import android.Manifest
 import android.content.Context
@@ -10,9 +10,9 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import androidx.core.content.ContextCompat
-import com.helios-ai.connect.core.Helios-AiConnectCapabilities
-import com.helios-ai.connect.core.CommandResult
-import com.helios-ai.connect.device.AndroidDeviceInfoProvider
+import com.heliosai.connect.core.HeliosAiConnectCapabilities
+import com.heliosai.connect.core.CommandResult
+import com.heliosai.connect.device.AndroidDeviceInfoProvider
 
 class DeviceCommandHandler(private val context: Context) {
     private val infoProvider = AndroidDeviceInfoProvider(context)
@@ -54,7 +54,7 @@ class DeviceCommandHandler(private val context: Context) {
                 "battery" to battery.first,
                 "charging" to battery.second,
                 "wifi_state" to if (infoProvider.wifiEnabled()) "connected" else "disconnected",
-                "capabilities" to Helios-AiConnectCapabilities.INITIAL,
+                "capabilities" to HeliosAiConnectCapabilities.INITIAL,
             ),
         )
     }
@@ -205,7 +205,7 @@ class DeviceCommandHandler(private val context: Context) {
         if (pin.isNullOrBlank()) {
             return CommandResult(false, errorCode = "MISSING_PIN", error = "PIN is required to unlock phone.")
         }
-        val service = com.helios-ai.connect.accessibility.Helios-AiAccessibilityService.instance
+        val service = com.heliosai.connect.accessibility.HeliosAiAccessibilityService.instance
         if (service == null) {
             return CommandResult(false, errorCode = "ACCESSIBILITY_DISABLED", error = "Helios-Ai Accessibility Service is not enabled.")
         }
@@ -302,7 +302,7 @@ class DeviceCommandHandler(private val context: Context) {
     }
 
     private fun uiDump(): CommandResult {
-        val service = com.helios-ai.connect.accessibility.Helios-AiAccessibilityService.instance
+        val service = com.heliosai.connect.accessibility.HeliosAiAccessibilityService.instance
         if (service == null) {
             return CommandResult(false, errorCode = "ACCESSIBILITY_DISABLED", error = "Helios-Ai Accessibility Service is not enabled.")
         }
@@ -315,7 +315,7 @@ class DeviceCommandHandler(private val context: Context) {
     }
 
     private fun uiTap(parameters: Map<String, Any?>): CommandResult {
-        val service = com.helios-ai.connect.accessibility.Helios-AiAccessibilityService.instance
+        val service = com.heliosai.connect.accessibility.HeliosAiAccessibilityService.instance
         if (service == null) {
             return CommandResult(false, errorCode = "ACCESSIBILITY_DISABLED", error = "Helios-Ai Accessibility Service is not enabled.")
         }
@@ -329,7 +329,7 @@ class DeviceCommandHandler(private val context: Context) {
     }
 
     private fun uiSwipe(parameters: Map<String, Any?>): CommandResult {
-        val service = com.helios-ai.connect.accessibility.Helios-AiAccessibilityService.instance
+        val service = com.heliosai.connect.accessibility.HeliosAiAccessibilityService.instance
         if (service == null) {
             return CommandResult(false, errorCode = "ACCESSIBILITY_DISABLED", error = "Helios-Ai Accessibility Service is not enabled.")
         }
@@ -346,7 +346,7 @@ class DeviceCommandHandler(private val context: Context) {
     }
 
     private fun uiType(parameters: Map<String, Any?>): CommandResult {
-        val service = com.helios-ai.connect.accessibility.Helios-AiAccessibilityService.instance
+        val service = com.heliosai.connect.accessibility.HeliosAiAccessibilityService.instance
         if (service == null) {
             return CommandResult(false, errorCode = "ACCESSIBILITY_DISABLED", error = "Helios-Ai Accessibility Service is not enabled.")
         }

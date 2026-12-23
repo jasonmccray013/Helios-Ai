@@ -1,4 +1,4 @@
-package com.helios-ai.connect.core
+package com.heliosai.connect.core
 
 import org.json.JSONArray
 import org.json.JSONObject
@@ -118,7 +118,7 @@ data class CommandResult(
     }
 }
 
-object Helios-AiProtocol {
+object HeliosAiProtocol {
     const val HELLO = "hello"
     const val PAIR_REQUEST = "pair_request"
     const val PAIR_APPROVED = "pair_approved"

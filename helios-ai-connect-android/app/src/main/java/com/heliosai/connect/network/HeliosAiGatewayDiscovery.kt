@@ -1,12 +1,12 @@
-package com.helios-ai.connect.network
+package com.heliosai.connect.network
 
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
-import com.helios-ai.connect.core.AgentStateStore
-import com.helios-ai.connect.core.GatewayEndpoint
+import com.heliosai.connect.core.AgentStateStore
+import com.heliosai.connect.core.GatewayEndpoint
 
-class Helios-AiGatewayDiscovery(private val context: Context) {
+class HeliosAiGatewayDiscovery(private val context: Context) {
     private val nsdManager = context.getSystemService(Context.NSD_SERVICE) as NsdManager
     private var discoveryListener: NsdManager.DiscoveryListener? = null
     private var resolveListener: NsdManager.ResolveListener? = null

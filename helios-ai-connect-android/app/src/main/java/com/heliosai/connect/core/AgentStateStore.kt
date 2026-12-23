@@ -1,4 +1,4 @@
-package com.helios-ai.connect.core
+package com.heliosai.connect.core
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -69,7 +69,7 @@ object AgentStateStore {
     }
 }
 
-object Helios-AiConnectCapabilities {
+object HeliosAiConnectCapabilities {
     val INITIAL = listOf(
         "device_info",
         "battery",

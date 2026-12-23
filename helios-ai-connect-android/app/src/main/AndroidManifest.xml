@@ -17,14 +17,14 @@
     </queries>
 
     <application
-        android:name=".Helios-AiConnectApplication"
+        android:name=".HeliosAiConnectApplication"
         android:allowBackup="false"
-        android:icon="@drawable/ic_helios-ai_launcher"
+        android:icon="@drawable/ic_heliosai_launcher"
         android:label="@string/app_name"
-        android:roundIcon="@drawable/ic_helios-ai_launcher"
+        android:roundIcon="@drawable/ic_heliosai_launcher"
         android:usesCleartextTraffic="true"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Helios-AiConnect">
+        android:theme="@style/Theme.HeliosAiConnect">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -37,12 +37,12 @@
         </activity>
 
         <service
-            android:name=".Helios-AiConnectForegroundService"
+            android:name=".HeliosAiConnectForegroundService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
             
         <service
-            android:name=".accessibility.Helios-AiAccessibilityService"
+            android:name=".accessibility.HeliosAiAccessibilityService"
             android:exported="true"
             android:label="Helios-Ai Connect Autopilot"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
@@ -51,7 +51,7 @@
             </intent-filter>
             <meta-data
                 android:name="android.accessibilityservice"
-                android:resource="@xml/helios-ai_accessibility_service" />
+                android:resource="@xml/heliosai_accessibility_service" />
         </service>
     </application>
 </manifest>

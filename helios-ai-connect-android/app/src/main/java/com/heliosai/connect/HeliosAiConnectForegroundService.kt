@@ -1,4 +1,4 @@
-package com.helios-ai.connect
+package com.heliosai.connect
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -10,27 +10,27 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
-import com.helios-ai.connect.commands.DeviceCommandHandler
-import com.helios-ai.connect.core.AgentStateStore
-import com.helios-ai.connect.core.ConnectionState
-import com.helios-ai.connect.network.Helios-AiWebSocketClient
-import com.helios-ai.connect.pairing.PairingStorage
+import com.heliosai.connect.commands.DeviceCommandHandler
+import com.heliosai.connect.core.AgentStateStore
+import com.heliosai.connect.core.ConnectionState
+import com.heliosai.connect.network.HeliosAiWebSocketClient
+import com.heliosai.connect.pairing.PairingStorage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
 
-class Helios-AiConnectForegroundService : Service() {
+class HeliosAiConnectForegroundService : Service() {
     private val scope = CoroutineScope(Job() + Dispatchers.IO)
     private lateinit var storage: PairingStorage
-    private lateinit var client: Helios-AiWebSocketClient
+    private lateinit var client: HeliosAiWebSocketClient
     private var started = false
 
     override fun onCreate() {
         super.onCreate()
         storage = PairingStorage(this)
-        client = Helios-AiWebSocketClient(this, storage, DeviceCommandHandler(this))
+        client = HeliosAiWebSocketClient(this, storage, DeviceCommandHandler(this))
         createNotificationChannel()
         try {
             val notification = buildNotification("Helios-Ai Connect", "Starting connection")
@@ -98,7 +98,7 @@ class Helios-AiConnectForegroundService : Service() {
 
     private fun buildNotification(title: String, text: String): Notification {
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_helios-ai_launcher)
+            .setSmallIcon(R.drawable.ic_heliosai_launcher)
             .setContentTitle(title)
             .setContentText(text)
             .setOngoing(true)
@@ -121,10 +121,10 @@ class Helios-AiConnectForegroundService : Service() {
     }
 
     companion object {
-        const val ACTION_STOP = "com.helios-ai.connect.action.STOP"
-        const val ACTION_SEND_CHAT = "com.helios-ai.connect.action.SEND_CHAT"
-        const val EXTRA_CHAT_TEXT = "com.helios-ai.connect.extra.CHAT_TEXT"
-        private const val CHANNEL_ID = "helios-ai_connect"
+        const val ACTION_STOP = "com.heliosai.connect.action.STOP"
+        const val ACTION_SEND_CHAT = "com.heliosai.connect.action.SEND_CHAT"
+        const val EXTRA_CHAT_TEXT = "com.heliosai.connect.extra.CHAT_TEXT"
+        private const val CHANNEL_ID = "heliosai_connect"
         private const val NOTIFICATION_ID = 4201
     }
 }
