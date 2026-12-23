@@ -736,7 +736,9 @@
         function connectLiveVoice() {
             const loc = window.location;
             const protocol = loc.protocol === "https:" ? "wss:" : "ws:";
-            const wsUrl = `${protocol}//${loc.host}/ws/live-voice`;
+            const _tok = sessionStorage.getItem('helios-ai_token') || '';
+            if (!_tok) { window.location.href = '/login'; return; }
+            const wsUrl = `${protocol}//${loc.host}/ws/live-voice?token=${encodeURIComponent(_tok)}`;
 
             updateStateUI("CONNECTING");
             ws = new WebSocket(wsUrl);

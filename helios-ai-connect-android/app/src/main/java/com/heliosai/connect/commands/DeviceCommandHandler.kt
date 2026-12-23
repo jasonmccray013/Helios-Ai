@@ -217,26 +217,37 @@ class DeviceCommandHandler(private val context: Context) {
         }
     }
 
-    private fun resolveFileTarget(path: String?): java.io.File {
-        val storage = android.os.Environment.getExternalStorageDirectory()
+    private fun resolveFileTarget(path: String?): java.io.File? {
+        val root = android.os.Environment.getExternalStorageDirectory().canonicalFile
         if (path.isNullOrBlank() || path.equals("home", ignoreCase = true)) {
-            return storage
+            return root
         }
-        val lower = path.lowercase().trim()
-        val baseDir = when (lower) {
+        val trimmed = path.trim()
+        val named = when (trimmed.lowercase()) {
             "downloads" -> android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
             "documents" -> android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS)
             "pictures" -> android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES)
             "music" -> android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MUSIC)
             "movies", "videos" -> android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MOVIES)
-            else -> java.io.File(storage, path)
+            else -> null
         }
-        return baseDir
+        val raw = named ?: java.io.File(trimmed).let {
+            if (it.isAbsolute) it else java.io.File(root, trimmed)
+        }
+        val candidate = raw.canonicalFile
+        // Containment: no absolute-path escape, no ../ traversal, no symlink exit.
+        return candidate.takeIf {
+            it == root || it.path.startsWith(root.path + java.io.File.separator)
+        }
     }
+
+    private fun invalidPath(): CommandResult =
+        CommandResult(false, errorCode = "INVALID_PATH",
+            error = "Path is outside the allowed storage root")
 
     private fun fileList(parameters: Map<String, Any?>): CommandResult {
         val path = parameters["path"]?.toString()
-        val dir = resolveFileTarget(path)
+        val dir = resolveFileTarget(path) ?: return invalidPath()
         if (!dir.exists() || !dir.isDirectory) {
             return CommandResult(false, errorCode = "NOT_FOUND", error = "Directory not found: ${dir.absolutePath}")
         }
@@ -253,7 +264,7 @@ class DeviceCommandHandler(private val context: Context) {
 
     private fun fileRead(parameters: Map<String, Any?>): CommandResult {
         val path = parameters["path"]?.toString()
-        val file = resolveFileTarget(path)
+        val file = resolveFileTarget(path) ?: return invalidPath()
         if (!file.exists() || !file.isFile) {
             return CommandResult(false, errorCode = "NOT_FOUND", error = "File not found: ${file.absolutePath}")
         }
@@ -269,7 +280,11 @@ class DeviceCommandHandler(private val context: Context) {
         val path = parameters["path"]?.toString()
         val content = parameters["content"]?.toString() ?: ""
         val append = parameters["append"] as? Boolean ?: false
-        val file = resolveFileTarget(path)
+        val file = resolveFileTarget(path) ?: return invalidPath()
+        if (file.isDirectory) {
+            return CommandResult(false, errorCode = "IS_DIRECTORY",
+                error = "Refusing to write over a directory")
+        }
         return try {
             file.parentFile?.mkdirs()
             if (append) {
@@ -285,7 +300,16 @@ class DeviceCommandHandler(private val context: Context) {
 
     private fun fileDelete(parameters: Map<String, Any?>): CommandResult {
         val path = parameters["path"]?.toString()
-        val file = resolveFileTarget(path)
+        val file = resolveFileTarget(path) ?: return invalidPath()
+        val root = android.os.Environment.getExternalStorageDirectory().canonicalFile
+        if (file == root) {
+            return CommandResult(false, errorCode = "ROOT_DELETE_FORBIDDEN",
+                error = "Refusing to delete the storage root")
+        }
+        if (file.isDirectory && parameters["recursive"] != true) {
+            return CommandResult(false, errorCode = "RECURSIVE_DELETE_NOT_CONFIRMED",
+                error = "Directory delete requires recursive=true")
+        }
         if (!file.exists()) {
             return CommandResult(false, errorCode = "NOT_FOUND", error = "File or directory not found: ${file.absolutePath}")
         }

@@ -18,7 +18,7 @@ def local_ip() -> str:
 
 @dataclass(slots=True)
 class GatewayDiscovery:
-    service_name: str = "_HELIOS-AI._tcp.local."
+    service_name: str = "_heliosai._tcp.local."
     _zeroconf: Any = None
     _service_info: Any = None
 

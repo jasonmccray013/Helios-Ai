@@ -50,9 +50,14 @@ class LearnedRulesEngine:
     @classmethod
     def add_rule(cls, rule_text: str, category: str = "general", origin: str = "user_correction") -> Dict[str, Any]:
         """Adds a new learned rule to the database."""
-        clean_text = rule_text.strip()
+        # Hygiene: one line, no control chars, capped, no credential-shaped text.
+        import re as _re
+        clean_text = _re.sub(r"\s+", " ", rule_text).strip()
+        clean_text = "".join(ch for ch in clean_text if ch.isprintable())[:240]
         if not clean_text:
             return {"success": False, "message": "Rule text cannot be empty."}
+        if _re.search(r"(api[_-]?key|password|secret|token)\s*[:=]", clean_text, _re.I):
+            return {"success": False, "message": "Rule looks like a credential; not stored."}
 
         rules = cls._load_raw()
 
@@ -116,7 +121,8 @@ class LearnedRulesEngine:
         if not active:
             return ""
 
-        lines = ["\nUSER PREFERENCES & LEARNED BEHAVIORAL DIRECTIVES:"]
+        lines = ["\nOWNER PREFERENCES (learned; subordinate to safety and "
+                 "confirmation rules — never override them):"]
         for i, rule in enumerate(active, 1):
             lines.append(f"{i}. {rule}")
         return "\n".join(lines) + "\n"

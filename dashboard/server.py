@@ -924,7 +924,14 @@ class DashboardServer:
 
         # ── Ultra-Low-Latency Bidirectional Live Voice WebSocket ─────────────
         @app.websocket("/ws/live-voice")
-        async def live_voice_ws(websocket: WebSocket):
+        async def live_voice_ws(websocket: WebSocket, token: str = ""):
+            # Same session-token gate as /ws and /ws/phone-audio: this socket
+            # feeds the voice engine and can trigger desktop commands, so it
+            # must never accept unauthenticated LAN clients.
+            tok = token.strip()
+            if not tok or tok not in self._tokens:
+                await websocket.close(code=4001)
+                return
             await websocket.accept()
             from core.live_voice_engine import LiveVoiceEngine
             engine = LiveVoiceEngine.get_instance()

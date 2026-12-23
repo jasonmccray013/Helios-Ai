@@ -120,6 +120,31 @@ class SkillCrucible:
         if not has_execute:
             return False, "Skill code must define an 'execute(**kwargs)' or 'async def execute(**kwargs)' function."
 
+        # Interim containment (not a true sandbox): synthesized skills may
+        # not import process/network/filesystem-escape modules or call
+        # dynamic-execution builtins. Defense-in-depth only; real isolation
+        # (separate user/container) remains a follow-up.
+        _DENIED_IMPORTS = {"os", "sys", "subprocess", "socket", "ctypes",
+                           "importlib", "shutil", "pathlib", "multiprocessing",
+                           "threading", "urllib", "http", "requests", "pickle",
+                           "runpy", "code", "codeop", "pty", "webbrowser"}
+        _DENIED_CALLS = {"open", "eval", "exec", "compile", "__import__",
+                         "input", "globals", "locals", "vars", "getattr",
+                         "setattr", "delattr"}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name.split(".")[0] in _DENIED_IMPORTS:
+                        return False, f"Security Violation: import '{alias.name}' is not allowed in synthesized skills."
+            elif isinstance(node, ast.ImportFrom):
+                if node.module and node.module.split(".")[0] in _DENIED_IMPORTS:
+                    return False, f"Security Violation: import '{node.module}' is not allowed in synthesized skills."
+            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+                if node.func.id in _DENIED_CALLS:
+                    return False, f"Security Violation: call '{node.func.id}()' is not allowed in synthesized skills."
+            elif isinstance(node, ast.Attribute) and node.attr.startswith("__"):
+                return False, "Security Violation: dunder attribute access is not allowed in synthesized skills."
+
         # Safety scans for banned keywords in string literals or function calls
         for node in ast.walk(tree):
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
@@ -158,6 +183,10 @@ class SkillCrucible:
         """Installs missing dependencies into the Python environment."""
         if not dependencies:
             return True, "No external dependencies required."
+        if os.environ.get("HELIOS_ALLOW_SKILL_PIP_INSTALL") != "1":
+            return False, ("Refusing to auto-install packages for a synthesized "
+                           f"skill ({', '.join(dependencies)}). Install manually or set "
+                           "HELIOS_ALLOW_SKILL_PIP_INSTALL=1.")
 
         py_exe = _get_python_executable()
         installed_any = []
@@ -272,11 +301,14 @@ if __name__ == '__main__':
 """
         start_time = time.time()
         try:
+            _keep = ("PATH", "SystemRoot", "TEMP", "TMP", "LANG", "LC_ALL")
+            _env = {k: os.environ[k] for k in _keep if k in os.environ}
             proc = subprocess.run(
-                [py_exe, "-c", harness_script],
+                [py_exe, "-I", "-c", harness_script],
                 capture_output=True,
                 text=True,
-                timeout=timeout
+                timeout=min(timeout, 30.0),
+                env=_env,
             )
             elapsed = time.time() - start_time
             if proc.returncode != 0:
@@ -301,7 +333,8 @@ if __name__ == '__main__':
                 pass
 
             if test_results is None:
-                test_results = [{"success": True, "output": output_str[:300]}]
+                # Fail closed: unparseable output is not a pass.
+                return False, "Sandbox Test Failed: no parseable test results.", {"elapsed_s": elapsed}
 
             all_passed = all(t.get("success", False) for t in test_results)
             if not all_passed:

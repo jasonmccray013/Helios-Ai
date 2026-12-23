@@ -39,7 +39,7 @@ class HeliosAiGatewayConfig:
     port: int = 8765
     enabled: bool = True
     advertise: bool = True
-    service_name: str = "_HELIOS-AI._tcp.local."
+    service_name: str = "_heliosai._tcp.local."
     pairing_ttl_seconds: int = 300
     request_timeout_seconds: int = 30
     admin_token: str = ""
@@ -54,7 +54,7 @@ class HeliosAiGatewayConfig:
             "port": 8765,
             "enabled": True,
             "advertise": True,
-            "service_name": "_HELIOS-AI._tcp.local.",
+            "service_name": "_heliosai._tcp.local.",
             "pairing_ttl_seconds": 300,
             "request_timeout_seconds": 30,
         }
@@ -66,12 +66,15 @@ class HeliosAiGatewayConfig:
                 pass
         if override:
             data.update({k: v for k, v in override.items() if v is not None})
+        # Migrate legacy hyphenated NSD service type saved by older installs.
+        if str(data.get("service_name", "")).strip().lower() == "_helios-ai._tcp.local.":
+            data["service_name"] = "_heliosai._tcp.local."
         return cls(
             host=str(data.get("host", "0.0.0.0")),
             port=int(data.get("port", 8765)),
             enabled=bool(data.get("enabled", True)),
             advertise=bool(data.get("advertise", True)),
-            service_name=str(data.get("service_name", "_HELIOS-AI._tcp.local.")),
+            service_name=str(data.get("service_name", "_heliosai._tcp.local.")),
             pairing_ttl_seconds=int(data.get("pairing_ttl_seconds", 300)),
             request_timeout_seconds=int(data.get("request_timeout_seconds", 30)),
             admin_token=str(os.environ.get("HELIOS_GATEWAY_ADMIN_TOKEN") or ""),

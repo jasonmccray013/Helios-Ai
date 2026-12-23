@@ -9,7 +9,7 @@ from PyQt6.QtCore import QObject, pyqtSignal
 class UpdateChecker(QObject):
     update_available_sig = pyqtSignal(str)
 
-    def __init__(self, repo_owner="titechprabhasolutions", repo_name="Helios-Ai---personal", branch="main"):
+    def __init__(self, repo_owner="jasonmccray013", repo_name="Helios-Ai", branch="main"):
         super().__init__()
         self.repo_owner = repo_owner
         self.repo_name = repo_name
@@ -64,10 +64,18 @@ class UpdateChecker(QObject):
 def apply_update_and_restart():
     print("[Updater] Applying update...")
     try:
-        # Fetch the latest changes from the origin
+        # Refuse to touch a dirty tree or a checkout whose origin is not
+        # this repo; never hard-reset local work away.
+        status = subprocess.check_output(["git", "status", "--porcelain"]).decode().strip()
+        if status:
+            print("[Updater] Working tree is dirty; refusing to apply update.")
+            return
+        origin = subprocess.check_output(["git", "remote", "get-url", "origin"]).decode().strip()
+        if "jasonmccray013/Helios-Ai" not in origin:
+            print(f"[Updater] Unexpected origin {origin!r}; refusing to apply update.")
+            return
         subprocess.check_call(["git", "fetch", "origin", "main"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        # Hard reset to the remote branch to ensure clean state
-        subprocess.check_call(["git", "reset", "--hard", "origin/main"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.check_call(["git", "merge", "--ff-only", "origin/main"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         
         print("[Updater] Update applied successfully. Restarting application...")
         # Restart the app

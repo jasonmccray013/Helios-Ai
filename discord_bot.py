@@ -12,28 +12,39 @@ from pathlib import Path
 from typing import Callable, Optional
 
 def _load_discord_module():
+    # discord.py is declared in requirements.txt; never pip-install at import.
     try:
         import discord as mod
         return mod
     except Exception:
-        try:
-            subprocess.run(
-                [sys.executable, "-m", "pip", "install", "discord.py"],
-                check=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            import discord as mod
-            return mod
-        except Exception:
-            return None
+        return None
+
+
+def _discord_owner_ids() -> set[int]:
+    """Owner allowlist from HELIOS_DISCORD_OWNER_IDS (comma-separated IDs).
+
+    Empty/unset means nobody may command the desktop through Discord.
+    """
+    import os
+    ids: set[int] = set()
+    for part in os.environ.get("HELIOS_DISCORD_OWNER_IDS", "").split(","):
+        part = part.strip()
+        if part.isdigit():
+            ids.add(int(part))
+    return ids
 
 
 discord = _load_discord_module()
 
-from google import genai
+try:
+    from google import genai
+except Exception:  # optional; reply generation degrades without it
+    genai = None
 
-from llm_client import client as openrouter_client
+try:
+    from llm_client import client as openrouter_client
+except Exception:
+    openrouter_client = None
 
 
 logger = logging.getLogger("helios-ai_evo.discord")
@@ -277,6 +288,10 @@ class DiscordBotService:
             @client.event
             async def on_message(message):
                 if self._stopping or message.author.bot:
+                    return
+                # Fail-closed owner allowlist: DMs/mentions from anyone else
+                # never reach the desktop submitter or the reply generator.
+                if message.author.id not in _discord_owner_ids():
                     return
                 self._active_channel = message.channel
                 if self._target_channel_id is not None and message.channel.id != self._target_channel_id and message.guild is not None:
