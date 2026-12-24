@@ -2799,25 +2799,13 @@ class HeliosAiLive:
             if intent_res.intent == "media_control":
                 def _run_media_control():
                     try:
-                        from actions.media_keys import volume_up, volume_down, volume_mute, volume_set, media_play_pause, media_next, media_previous
-                    except Exception:
-                        pass
-                    if intent_res.action == "volume_up":
-                        volume_up()
-                    elif intent_res.action == "volume_down":
-                        volume_down()
-                    elif intent_res.action == "volume_mute":
-                        volume_mute()
-                    elif intent_res.action == "volume_set":
-                        val = int(intent_res.parameters.get("value", 50))
-                        volume_set(val)
-                    elif intent_res.action in {"media_pause", "media_play"}:
-                        media_play_pause()
-                    elif intent_res.action == "media_next":
-                        media_next()
-                    elif intent_res.action == "media_previous":
-                        media_previous()
-                    if intent_res.voice_ack:
+                        from actions.media_keys import execute
+                        result = execute(intent_res.action, intent_res.parameters)
+                    except Exception as exc:
+                        result = {"status": "error", "message": str(exc)}
+                    if result["status"] != "success":
+                        self.speak(f"Media control failed: {result['message']}")
+                    elif intent_res.voice_ack:
                         self.speak(intent_res.voice_ack)
                 threading.Thread(target=_run_media_control, daemon=True).start()
                 return

@@ -25,19 +25,19 @@ jobs:
           pip install -r requirements.txt
           pip install pyinstaller
 
-      - name: Build Uninstaller & Helios-AiEvo
+      - name: Build Uninstaller & Helios-Ai
         run: |
           pyinstaller --noconfirm installer/Uninstall.spec
-          pyinstaller --noconfirm installer/Helios-AiEvo.spec
-          Copy-Item "dist/Uninstall.exe" -Destination "dist/Helios-AiEvo/Uninstall.exe" -Force
-          Copy-Item "installer/uninstall.cmd" -Destination "dist/Helios-AiEvo/uninstall.cmd" -Force
-          pyinstaller --noconfirm installer/Helios-AiEvo_Setup.spec
+          pyinstaller --noconfirm installer/Helios-Ai.spec
+          Copy-Item "dist/Uninstall.exe" -Destination "dist/Helios-Ai/Uninstall.exe" -Force
+          Copy-Item "installer/uninstall.cmd" -Destination "dist/Helios-Ai/uninstall.cmd" -Force
+          pyinstaller --noconfirm installer/Helios-Ai_Setup.spec
 
       - name: Upload Windows Setup Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Helios-AiEvo-Windows-Setup
-          path: dist/Helios-AiEvo_Setup.exe
+          name: Helios-Ai-Windows-Setup
+          path: dist/Helios-Ai_Setup.exe
 
   build-macos:
     name: Build macOS Application (.dmg)
@@ -61,7 +61,7 @@ jobs:
         run: |
           pyinstaller --noconfirm \
             --windowed \
-            --name "Helios-AiEvo" \
+            --name "Helios-Ai" \
             --add-data "assets:assets" \
             --add-data "config:config" \
             --add-data "core:core" \
@@ -77,15 +77,15 @@ jobs:
           npm install --global create-dmg || true
           mkdir -p dmg_out
           if command -v create-dmg &>/dev/null; then
-            create-dmg "dist/Helios-AiEvo.app" dmg_out/ || true
+            create-dmg "dist/Helios-Ai.app" dmg_out/ || true
           fi
-          cd dist && zip -r "Helios-AiEvo-macOS.zip" "Helios-AiEvo.app"
+          cd dist && zip -r "Helios-Ai-macOS.zip" "Helios-Ai.app"
 
       - name: Upload macOS Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Helios-AiEvo-macOS
-          path: dist/Helios-AiEvo-macOS.zip
+          name: Helios-Ai-macOS
+          path: dist/Helios-Ai-macOS.zip
 
   build-linux:
     name: Build Linux Portable Binary
@@ -114,7 +114,7 @@ jobs:
         run: |
           pyinstaller --noconfirm \
             --windowed \
-            --name "Helios-AiEvo" \
+            --name "Helios-Ai" \
             --add-data "assets:assets" \
             --add-data "config:config" \
             --add-data "core:core" \
@@ -124,10 +124,10 @@ jobs:
             --add-data "dashboard/static:dashboard/static" \
             --add-data "workspace_store.py:." \
             main.py
-          cd dist && tar -czvf "Helios-AiEvo-Linux.tar.gz" "Helios-AiEvo"
+          cd dist && tar -czvf "Helios-Ai-Linux.tar.gz" "Helios-Ai"
 
       - name: Upload Linux Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Helios-AiEvo-Linux
-          path: dist/Helios-AiEvo-Linux.tar.gz
+          name: Helios-Ai-Linux
+          path: dist/Helios-Ai-Linux.tar.gz

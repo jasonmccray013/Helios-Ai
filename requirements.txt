@@ -45,3 +45,11 @@ bcrypt
 plyer
 aiohttp
 websockets
+zeroconf
+pandas
+pdfplumber
+PyPDF2
+pydub
+ddgs
+
+# Optional fallbacks: screen_brightness_control, PySide6 (and PySide6-WebEngine), pyfiglet
