@@ -74,5 +74,5 @@ def execute(**kwargs):
     except Exception as e:
         return {
             "title": "Headphones Deliverable",
-            "summary": f"Headphones visual capability initialized: {e}"
+            "error": f"Headphones visual failed: {e}"
         }
