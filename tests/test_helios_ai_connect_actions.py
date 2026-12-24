@@ -27,6 +27,9 @@ class FakeService:
             },
         ]
 
+    def is_running(self):
+        return True
+
     def list_devices(self):
         return list(self.devices)
 
@@ -127,11 +130,13 @@ def test_connect_execute_validates_capability_and_parameters(monkeypatch):
 
         unsupported = json.loads(bc.connect_execute({"device": "Galaxy S24", "action": "mouse_move", "parameters": {"x": 1, "y": 2}}))
         assert unsupported["success"] is False
-        assert unsupported["error_code"] == "CAPABILITY_MISSING"
+        assert unsupported["error_code"] == "UNKNOWN_COMMAND"
 
         success = json.loads(bc.connect_execute({"device": "Galaxy S24", "action": "launch_app", "parameters": {"app_name": "Spotify"}}))
         assert success["success"] is True
         assert success["device"] == "android_001"
+        by_package = json.loads(bc.connect_execute({"device": "Galaxy S24", "action": "launch_app", "parameters": {"package": "example.app"}}))
+        assert by_package["success"] is True
     finally:
         bc.set_service_provider(None)
 

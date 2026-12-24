@@ -37,3 +37,21 @@ def test_service_cannot_preview_or_save_unimplemented_devices(key):
         service.connect_devices(key, "", {}, ["anything"])
     storage.save_provider_account.assert_not_called()
     storage.save_devices.assert_not_called()
+
+
+def test_unimplemented_platform_cards_are_disabled(monkeypatch):
+    pytest.importorskip("PyQt6")
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    from PyQt6.QtWidgets import QApplication, QLabel
+    from smart_home_page_new import AddDeviceDialog
+
+    app = QApplication.instance() or QApplication([])
+    dialog = AddDeviceDialog(SmartHomeService(storage=Mock()))
+    cards = {card.objectName().removeprefix("PlatformCard_"): card for card in dialog._platform_buttons}
+    for key in ("hue", "lg", "daikin", "tuya", "nest", "smartthings"):
+        assert not cards[key].isEnabled()
+        assert any(label.text() == "Not implemented yet" for label in cards[key].findChildren(QLabel))
+    assert cards["atomberg"].isEnabled()
+    assert cards["kasa"].isEnabled()
+    dialog.close()
+    assert app is not None
