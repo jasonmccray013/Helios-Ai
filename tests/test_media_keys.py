@@ -1,6 +1,9 @@
+import ast
+import asyncio
 import sys
+from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -54,3 +57,36 @@ def test_dispatch_reports_failures(monkeypatch):
     assert media_keys.execute("volume_up")["status"] == "error"
     assert media_keys.execute("volume_set")["status"] == "error"
     assert media_keys.execute("unknown")["status"] == "error"
+
+
+def test_main_media_worker_speaks_error(monkeypatch):
+    source = (Path(__file__).resolve().parents[1] / "main.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    worker = next(node for node in ast.walk(tree)
+                  if isinstance(node, ast.FunctionDef) and node.name == "_run_media_control")
+    worker.args.args = [ast.arg(arg="self"), ast.arg(arg="intent_res")]
+    module = ast.fix_missing_locations(ast.Module(body=[worker], type_ignores=[]))
+    namespace = {}
+    exec(compile(module, "main.py", "exec"), namespace)
+    monkeypatch.setattr(media_keys, "execute", lambda *args: {"status": "error", "message": "unavailable"})
+    controller = SimpleNamespace(speak=Mock())
+    intent = SimpleNamespace(action="volume_up", parameters={}, voice_ack="Done")
+    namespace["_run_media_control"](controller, intent)
+    controller.speak.assert_called_once_with("Media control failed: unavailable")
+
+
+def test_dashboard_media_worker_speaks_error(monkeypatch):
+    pytest.importorskip("fastapi")
+    from dashboard.server import DashboardServer
+    from core import intent_dispatcher
+
+    engine = SimpleNamespace(broadcast_control_json=Mock(), speak_live_text=AsyncMock(), send_text_turn=AsyncMock())
+    monkeypatch.setitem(sys.modules, "core.live_voice_engine",
+                        SimpleNamespace(LiveVoiceEngine=SimpleNamespace(get_instance=lambda: engine)))
+    intent = SimpleNamespace(intent="media_control", action="media_previous", parameters={}, voice_ack="Done")
+    monkeypatch.setattr(intent_dispatcher, "get_intent_dispatcher", lambda: SimpleNamespace(resolve=lambda *a, **k: intent))
+    monkeypatch.setattr(media_keys, "execute", lambda *args: {"status": "error", "message": "unavailable"})
+    websocket = SimpleNamespace(send_text=AsyncMock())
+    asyncio.run(DashboardServer._handle_live_speech_command(object(), "previous track", websocket))
+    engine.speak_live_text.assert_awaited_once_with("Media control failed: unavailable")
+    engine.send_text_turn.assert_not_awaited()
