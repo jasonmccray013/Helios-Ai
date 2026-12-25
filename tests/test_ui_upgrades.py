@@ -92,16 +92,19 @@ def test_voice_waveform_visualizer(qapp):
     from ui import VoiceWaveformVisualizer
 
     visualizer = VoiceWaveformVisualizer(bars=12)
-    assert visualizer._bar_count == 12
-    assert visualizer._audio_level == 0.0
+    assert visualizer._bar_count == 9
+    assert visualizer._levels == [0.0] * 9
 
-    # Set audio level
+    # Amplitude-only data does not synthesize frequencies.
     visualizer.set_audio_level(0.85)
-    assert visualizer._target_level == 0.85
+    assert visualizer._target_levels == [0.0] * 9
 
-    # Run tick
+    # Real PCM produces FFT levels that decay smoothly.
+    import numpy as np
+    samples = (np.sin(2 * np.pi * 1000 * np.arange(4096) / 16000) * 10000).astype(np.int16)
+    visualizer.set_audio_frame(samples.tobytes(), 16000)
     visualizer._tick()
-    assert visualizer._audio_level > 0.0
+    assert max(visualizer._levels) > 0.0
 
     # Test muting
     visualizer.set_muted(True)
