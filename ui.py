@@ -66,6 +66,8 @@ from gesture_utils import estimate_gesture_state, estimate_two_hand_zoom, orient
 from smart_home import SmartHomeService
 from smart_home_page_new import HeliosAiHomePage, _DeviceTile
 from core.local_brain import local_brain
+from core.execution_trace import build_step_model
+from core.voice_spectrum import STATE_COLORS, pcm_frame_to_bins, state_color, state_rgb
 from workspace_store import store as workspace_store
 from core.identity import identity
 from sound_manager import sound_mgr
@@ -186,21 +188,15 @@ try:
 except Exception:
     pass
 
-# Patch setStyleSheet to dynamically replace hardcoded gold colors with active white and ice theme
+# Patch setStyleSheet to dynamically apply the configured accent to general UI chrome.
 _old_setStyleSheet = QWidget.setStyleSheet
 def _new_setStyleSheet(self, style):
     if style:
         style = style.replace("#00e5ff", getattr(C, "ACC", "#00e5ff"))
         style = style.replace("#00e5ff", getattr(C, "ACC", "#00e5ff"))
         style = style.replace("#00e5ff", getattr(C, "ACC", "#00e5ff"))
-        style = style.replace("#ffd700", getattr(C, "ACC", "#00e5ff"))
-        style = style.replace("#d4af37", getattr(C, "ACC", "#00e5ff"))
         style = style.replace("#80ffff", getattr(C, "ACC2", "#80ffff"))
         style = style.replace("#00b4d8", getattr(C, "ACC", "#00e5ff"))
-        style = style.replace("255, 179, 0", "0, 229, 255")
-        style = style.replace("255,179,0", "0,229,255")
-        style = style.replace("255, 190, 26", "0, 229, 255")
-        style = style.replace("244, 180, 0", "0, 229, 255")
     _old_setStyleSheet(self, style)
 QWidget.setStyleSheet = _new_setStyleSheet
 
@@ -3318,6 +3314,57 @@ class HistoryConversationItem(QFrame):
             self.clicked.emit(self._conversation_id)
 
 
+class ExecutionTraceCard(QFrame):
+    def __init__(self, event: dict, parent=None):
+        super().__init__(parent)
+        self.setStyleSheet(
+            "QFrame { background: rgba(15,18,24,0.82); border: 1px solid rgba(255,255,255,0.12); border-radius: 10px; }"
+            "QLabel { background: transparent; border: none; }"
+        )
+        self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(10, 7, 10, 7)
+        self._layout.setSpacing(5)
+        header = QHBoxLayout()
+        self._summary = QLabel()
+        self._summary.setStyleSheet("color: #f4f6f8; font-weight: bold;")
+        header.addWidget(self._summary, 1)
+        self._inspect = QPushButton("Inspect")
+        self._inspect.setCheckable(True)
+        self._inspect.setStyleSheet("QPushButton { color: #d7dce5; background: transparent; border: none; }")
+        header.addWidget(self._inspect)
+        self._layout.addLayout(header)
+        self._error = QLabel()
+        self._error.setTextFormat(Qt.TextFormat.PlainText)
+        self._error.setWordWrap(True)
+        self._error.setStyleSheet("color: #ff6b63;")
+        self._layout.addWidget(self._error)
+        self._details = QTextEdit()
+        self._details.setReadOnly(True)
+        self._details.setMaximumHeight(150)
+        self._details.setStyleSheet("color: #d7dce5; background: rgba(0,0,0,0.28); border: none;")
+        self._layout.addWidget(self._details)
+        self._inspect.toggled.connect(self._details.setVisible)
+        self._details.hide()
+        self.set_event(event)
+
+    def set_event(self, event: dict):
+        model = build_step_model(event)
+        latency = f" [{model['latency_ms']}ms]" if model["latency_ms"] is not None else ""
+        colors = {"RUNNING": "#facc15", "COMPLETED": "#22c55e", "FAILED": "#ff3b30"}
+        self._summary.setText(
+            f"{html_lib.escape(model['name'])}  ·  <span style='color:{colors[model['status']]}'>{model['status']}</span>{latency}"
+        )
+        self._error.setText(str(model["error"] or "") if model["status"] == "FAILED" else "")
+        self._details.setPlainText(json.dumps({
+            "parameters": model["parameters"],
+            "result": model["result"],
+            "error": model["error"],
+        }, ensure_ascii=False, indent=2, default=str))
+        if model["status"] != "RUNNING":
+            self._inspect.setChecked(False)
+            self._details.hide()
+
+
 class ConversationFeed(QScrollArea):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -3349,6 +3396,7 @@ class ConversationFeed(QScrollArea):
         self.setWidget(self._content)
         self._empty_widget: QWidget | None = None
         self._message_count = 0
+        self._execution_cards = {}
 
     def _ensure_empty_widget(self):
         if self._empty_widget is not None:
@@ -3422,6 +3470,25 @@ class ConversationFeed(QScrollArea):
             self._empty_widget.hide()
         self._layout.addStretch(1)
         self._message_count = 0
+        self._execution_cards.clear()
+
+    def add_execution_trace(self, event: dict):
+        model = build_step_model(event)
+        if model["id"] in self._execution_cards:
+            card = self._execution_cards[model["id"]]
+            card.set_event(event)
+            return card
+        if self._layout.count() and self._layout.itemAt(self._layout.count() - 1).spacerItem() is not None:
+            self._layout.takeAt(self._layout.count() - 1)
+        card = ExecutionTraceCard(event)
+        self._layout.addWidget(card, alignment=Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+        self._layout.addStretch(1)
+        self._message_count += 1
+        if model["id"]:
+            self._execution_cards[model["id"]] = card
+        self._sync_empty_state()
+        QTimer.singleShot(0, self.scroll_to_bottom)
+        return card
 
     def add_message(self, role: str, name: str, text: str, stamp: str, attachments: list[dict] | None = None, animate: bool = False, event_type: str | None = None):
         vw = self.viewport().width()
@@ -4489,6 +4556,7 @@ class InlineChatWorkspace(QFrame):
     def set_state(self, state: str):
         if hasattr(self, "_footer_status") and self._footer_status:
             status_text = {
+                "capturing": "Capturing your voice...",
                 "listening": "Listening to your voice...",
                 "speaking": "Helios-Ai is speaking...",
                 "thinking": "Synthesizing response...",
@@ -4629,6 +4697,9 @@ class InlineChatWorkspace(QFrame):
             self._store.record_chat("assistant", text, conversation_id=convo_id, attachments=attachments)
             self._feed.add_message("file", "Files", text, stamp, attachments=attachments)
         self._refresh_history()
+
+    def record_execution_trace(self, event: dict):
+        self._feed.add_execution_trace(event)
 
     def append_log(self, text: str):
         raw = (text or "").strip()
@@ -6995,17 +7066,17 @@ class SetupOverlay(QWidget):
 
 class VoiceWaveformVisualizer(QWidget):
     """
-    Live Voice-Reactive Waveform Visualizer.
-    Draws dynamic, glowing equalizer bars pulsing with microphone & TTS audio levels.
+    Nine-band FFT visualizer driven only by received PCM audio frames.
     """
     def __init__(self, bars: int = 14, parent=None):
         super().__init__(parent)
-        self._bar_count = bars
-        self._audio_level = 0.0
-        self._target_level = 0.0
-        self._phase = 0.0
+        self._bar_count = 9
+        self._levels = [0.0] * self._bar_count
+        self._target_levels = [0.0] * self._bar_count
         self._muted = False
-        self.setFixedSize(bars * 5 + 8, 22)
+        self._state = "idle"
+        self._capture_frames = 0
+        self.setFixedSize(self._bar_count * 5 + 8, 22)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setStyleSheet("background: transparent;")
 
@@ -7015,16 +7086,31 @@ class VoiceWaveformVisualizer(QWidget):
         self._timer.start()
 
     def set_audio_level(self, level: float):
-        self._target_level = max(0.0, min(1.0, float(level)))
+        # Kept for older callers; amplitude alone is not frequency information.
+        return
 
     def set_muted(self, muted: bool):
         self._muted = bool(muted)
         self.update()
 
+    def set_state(self, state: str):
+        self._state = (state or "idle").strip().lower()
+        self._muted = self._state == "muted"
+        self.update()
+
+    def set_audio_frame(self, frame: bytes, sample_rate: int = 16000, source: str = "mic"):
+        self._target_levels = pcm_frame_to_bins(frame, sample_rate)
+        if source == "mic":
+            if max(self._target_levels, default=0.0) >= 0.025:
+                self._capture_frames = 6
+
     def _tick(self):
-        self._phase += 0.14
-        self._audio_level += (self._target_level - self._audio_level) * 0.25
-        self._target_level = max(0.0, self._target_level - 0.03)
+        self._capture_frames = max(0, self._capture_frames - 1)
+        self._levels = [
+            current + (target - current) * 0.35
+            for current, target in zip(self._levels, self._target_levels)
+        ]
+        self._target_levels = [level * 0.88 for level in self._target_levels]
         self.update()
 
     def paintEvent(self, event):
@@ -7039,25 +7125,18 @@ class VoiceWaveformVisualizer(QWidget):
         start_x = (w - total_w) / 2.0
 
         for i in range(self._bar_count):
-            harmonic = math.sin(self._phase + i * 0.6) * 0.45 + 0.55
-            harmonic2 = math.cos(self._phase * 0.75 + i * 0.35) * 0.3 + 0.7
-
-            idle_h = 3.0 + harmonic * 2.0
-            amp = self._audio_level * (h - 4.0) * harmonic2
-            bar_h = min(float(h - 2), idle_h + amp)
+            bar_h = min(float(h - 2), 3.0 + self._levels[i] * (h - 5.0))
             if self._muted:
                 bar_h = 2.0
 
             x = start_x + i * (bar_w + spacing)
             y = (h - bar_h) / 2.0
 
-            if self._muted:
-                color = QColor("#ff3b30")
-                color.setAlpha(180)
-            else:
-                intensity = min(1.0, 0.45 + self._audio_level * 0.55)
-                color = QColor("#00e5ff" if i % 2 == 0 else "#80ffff")
-                color.setAlpha(int(240 * intensity))
+            color_state = self._state
+            if self._capture_frames and color_state in {"idle", "standby", "listening"}:
+                color_state = "capturing"
+            color = QColor("#ff3b30" if self._muted else state_color(color_state))
+            color.setAlpha(int(150 + self._levels[i] * 100))
 
             painter.setBrush(QBrush(color))
             painter.setPen(Qt.PenStyle.NoPen)
@@ -7223,7 +7302,7 @@ class CommandBar(QWidget):
             }}
         """)
         # Live voice waveform visualizer
-        self._waveform = VoiceWaveformVisualizer(bars=10, parent=self)
+        self._waveform = VoiceWaveformVisualizer(bars=9, parent=self)
         lay.addWidget(self._waveform)
 
         send.clicked.connect(self._submit)
@@ -7272,7 +7351,11 @@ class CommandBar(QWidget):
 
     def set_state(self, state: str):
         if hasattr(self, "_waveform") and self._waveform:
-            self._waveform.set_muted(state == "MUTED")
+            self._waveform.set_state(state)
+
+    def set_audio_frame(self, frame: bytes, sample_rate: int, source: str = "mic"):
+        if hasattr(self, "_waveform") and self._waveform:
+            self._waveform.set_audio_frame(frame, sample_rate, source)
 
 
 DEFAULT_PALETTE_COMMANDS = [
@@ -9049,17 +9132,7 @@ class FloatingLauncher(QWidget):
     action_requested = pyqtSignal(str)
     position_changed = pyqtSignal(int, int)
 
-    _STATE_THEMES = {
-        "idle": (255, 255, 255),       # Luminous Pure White
-        "listening": (0, 229, 255),    # Electric Ice Cyan
-        "thinking": (160, 230, 255),   # Frost Blue
-        "speaking": (255, 255, 255),   # Brilliant White
-        "executing": (0, 229, 255),    # Dynamic Ice Cyan
-        "processing": (0, 229, 255),   # Dynamic Ice Cyan
-        "working": (0, 229, 255),      # Dynamic Ice Cyan
-        "muted": (160, 160, 160),      # Cool Silver
-        "error": (255, 82, 82),        # Alert Crimson
-    }
+    _STATE_THEMES = {name: state_rgb(name) for name in STATE_COLORS}
 
     def __init__(self):
         super().__init__(None)
@@ -9558,6 +9631,8 @@ class MainWindow(QMainWindow):
     _confirm_sig = pyqtSignal(str, str, str)
     _memory_overlay_sig = pyqtSignal(str)
     _audio_level_sig = pyqtSignal(float)
+    _audio_frame_sig = pyqtSignal(bytes, int, str)
+    _execution_trace_sig = pyqtSignal(dict)
     _subtitle_sig = pyqtSignal(str, str, bool)
     _ultron_malfunction_sig = pyqtSignal(dict)
     _open_browser_sig = pyqtSignal(str)
@@ -9608,6 +9683,8 @@ class MainWindow(QMainWindow):
         self._wakeword_listening = False
         self._current_file: str | None = None
         self._state = "LISTENING"
+        self._capture_visual_frames = 0
+        self._capture_return_state = "LISTENING"
         self._left_collapsed  = False
         self._right_collapsed = False
         self._current_page = "dashboard"
@@ -9779,6 +9856,8 @@ class MainWindow(QMainWindow):
         self._confirm_sig.connect(self._apply_confirm_overlay)
         self._memory_overlay_sig.connect(self._apply_memory_overlay)
         self._audio_level_sig.connect(self._on_audio_level_sig)
+        self._audio_frame_sig.connect(self._on_audio_frame_sig)
+        self._execution_trace_sig.connect(self._on_execution_trace_sig)
         self._ultron_dialog: UltronMalfunctionDialog | None = None
         self._ultron_malfunction_sig.connect(self._apply_ultron_malfunction)
         try:
@@ -10979,18 +11058,42 @@ class MainWindow(QMainWindow):
     def _on_audio_level_sig(self, level: float):
         if hasattr(self, "_bg_widget") and hasattr(self._bg_widget, "set_audio_level"):
             self._bg_widget.set_audio_level(level)
-        if hasattr(self, "_chat_workspace") and hasattr(self._chat_workspace, "set_audio_level"):
-            self._chat_workspace.set_audio_level(level)
-        if hasattr(self, "_command_bar") and hasattr(self._command_bar, "set_audio_level"):
-            self._command_bar.set_audio_level(level)
-        if hasattr(self, "_taskbar_waveform") and self._taskbar_waveform:
-            self._taskbar_waveform.set_audio_level(level)
+
+    def _on_audio_frame_sig(self, frame: bytes, sample_rate: int, source: str):
+        if source == "mic":
+            levels = pcm_frame_to_bins(frame, sample_rate)
+            if max(levels, default=0.0) >= 0.025 and self._state in {"IDLE", "LISTENING", "CAPTURING"}:
+                if self._state != "CAPTURING":
+                    self._capture_return_state = self._state
+                    self._state_sig.emit("CAPTURING")
+                self._capture_visual_frames = 6
+            else:
+                self._capture_visual_frames = max(0, self._capture_visual_frames - 1)
+                if self._capture_visual_frames == 0 and self._state == "CAPTURING":
+                    self._state_sig.emit(self._capture_return_state)
+        for widget in (
+            getattr(self, "_chat_workspace", None),
+            getattr(self, "_command_bar", None),
+            getattr(self, "_taskbar_waveform", None),
+        ):
+            if widget and hasattr(widget, "set_audio_frame"):
+                widget.set_audio_frame(frame, sample_rate, source)
+
+    def _on_execution_trace_sig(self, event: dict):
+        if hasattr(self, "_inline_workspace") and self._inline_workspace:
+            self._inline_workspace.record_execution_trace(event)
 
     def set_audio_level(self, level: float):
         try:
             self._audio_level_sig.emit(float(level))
         except Exception:
             pass
+
+    def set_audio_frame(self, frame: bytes, sample_rate: int = 16000, source: str = "mic"):
+        self._audio_frame_sig.emit(bytes(frame), int(sample_rate), str(source))
+
+    def emit_execution_trace(self, event: dict):
+        self._execution_trace_sig.emit(dict(event))
 
     def _open_command_palette(self):
         """Opens the Holographic Omni-Command Palette."""
@@ -11037,10 +11140,13 @@ class MainWindow(QMainWindow):
             self._command_bar.set_state(state)
         elif hasattr(self, "centralWidget") and hasattr(self.centralWidget(), "set_ai_state"):
             self.centralWidget().set_ai_state(state)
+        if hasattr(self, "_taskbar_waveform") and self._taskbar_waveform:
+            self._taskbar_waveform.set_state(state)
 
         # Update top taskbar status badge
         if hasattr(self, "_status_badge"):
             badge_map = {
+                "CAPTURING": ("◉ CAPTURING", "#00bfff", "rgba(0, 191, 255, 0.4)", "rgba(0, 191, 255, 0.08)"),
                 "LISTENING":  ("◉ LISTENING",  "#00e5ff", "rgba(0, 229, 255, 0.4)",  "rgba(0, 229, 255, 0.08)"),
                 "SPEAKING":   ("◈ SPEAKING",   "#00e5ff", "rgba(0, 229, 255, 0.5)",  "rgba(0, 229, 255, 0.12)"),
                 "THINKING":   ("◒ THINKING",   "#ff9100", "rgba(255, 145, 0, 0.45)", "rgba(255, 145, 0, 0.08)"),
@@ -15955,6 +16061,7 @@ class HeliosAiUI:
     def _sync_launcher_state(self, state: str):
         state = (state or "idle").strip().lower()
         detail = {
+            "capturing": "Capturing voice...",
             "listening": "Ready",
             "thinking": "Thinking...",
             "processing": "Executing task...",
@@ -16420,6 +16527,12 @@ class HeliosAiUI:
 
     def set_audio_level(self, level: float):
         self._win.set_audio_level(level)
+
+    def set_audio_frame(self, frame: bytes, sample_rate: int = 16000, source: str = "mic"):
+        self._win.set_audio_frame(frame, sample_rate, source)
+
+    def emit_execution_trace(self, event: dict):
+        self._win.emit_execution_trace(event)
 
     def set_live_subtitles(self, speaker: str, text: str, interim: bool = False):
         try:

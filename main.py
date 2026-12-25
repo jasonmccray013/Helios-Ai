@@ -39,6 +39,7 @@ import subprocess
 import sys
 import time
 import traceback
+from core.execution_trace import is_failure_result
 import os
 import pyperclip
 from pathlib import Path
@@ -5500,6 +5501,55 @@ class HeliosAiLive:
         )
 
     async def _execute_tool(self, fc) -> types.FunctionResponse:
+        name = fc.name
+        trace_id = f"{name}:{time.monotonic_ns()}"
+        started = time.perf_counter()
+        parameters = dict(fc.args or {})
+        trace = {
+            "id": trace_id,
+            "name": name,
+            "status": "RUNNING",
+            "started_at": started,
+            "parameters": parameters,
+        }
+        try:
+            self.ui.emit_execution_trace(trace)
+        except Exception:
+            pass
+
+        try:
+            response = await self._execute_tool_impl(fc)
+            payload = getattr(response, "response", {}) or {}
+            status = payload.pop("_helios_execution_status", None)
+            result = payload.get("result")
+            if status is None:
+                status = "FAILED" if is_failure_result(result) else "COMPLETED"
+            error = payload.get("error")
+            if status == "FAILED" and error is None:
+                error = result
+        except Exception as exc:
+            status = "FAILED"
+            result = {"error": str(exc)}
+            error = str(exc)
+            response = types.FunctionResponse(
+                name=name,
+                id=fc.id,
+                response={"result": f"Tool '{name}' failed: {exc}"},
+            )
+
+        trace.update({
+            "status": status,
+            "ended_at": time.perf_counter(),
+            "result": result,
+            "error": error if status == "FAILED" else None,
+        })
+        try:
+            self.ui.emit_execution_trace(trace)
+        except Exception:
+            pass
+        return response
+
+    async def _execute_tool_impl(self, fc) -> types.FunctionResponse:
         self._in_live_tool = True
         name = fc.name
         args = dict(fc.args or {})
@@ -5629,6 +5679,7 @@ class HeliosAiLive:
 
         loop   = asyncio.get_event_loop()
         result = "Done."
+        execution_failed = False
 
         try:
             if name == "computer_settings":
@@ -6333,6 +6384,7 @@ class HeliosAiLive:
 
         except Exception as e:
             result = f"Tool '{name}' failed: {e}"
+            execution_failed = True
             tb_str = traceback.format_exc()
             traceback.print_exc()
             try:
@@ -6353,10 +6405,15 @@ class HeliosAiLive:
                 self.ui.write_log(f"ERR: Auto-heal trigger failed: {e_heal}")
                 self.speak_error(name, e)
 
+        execution_failed = execution_failed or is_failure_result(result)
         try:
-            if not getattr(fc, "silent_completion", False):
+            if not getattr(fc, "silent_completion", False) and not execution_failed:
                 self.speak(f"{name.replace('_', ' ')} completed.")
-            self.ui.finish_task_workspace(result, "Task completed.", 100)
+            self.ui.finish_task_workspace(
+                result,
+                "Task failed." if execution_failed else "Task completed.",
+                100,
+            )
         except Exception:
             pass
 
@@ -6404,7 +6461,10 @@ class HeliosAiLive:
 
         return types.FunctionResponse(
             id=fc.id, name=name,
-            response={"result": result}
+            response={
+                "result": result,
+                **({"_helios_execution_status": "FAILED"} if execution_failed else {}),
+            }
         )
 
     async def _serve_dashboard(self):
@@ -6504,6 +6564,10 @@ class HeliosAiLive:
                     nonlocal _last_ui_lvl, _last_lvl_time
                     if (now - _last_lvl_time) > 0.033:
                         _last_lvl_time = now
+                        try:
+                            self.ui.set_audio_frame(indata.tobytes(), SEND_SAMPLE_RATE, "mic")
+                        except Exception:
+                            pass
                         norm_v = min(1.0, lvl / 1200.0)
                         if abs(norm_v - _last_ui_lvl) > 0.01:
                             _last_ui_lvl = norm_v
@@ -6704,6 +6768,7 @@ class HeliosAiLive:
                     pcm = np.frombuffer(chunk, dtype=np.int16)
                     lvl = float(np.sqrt(np.mean(np.square(pcm, dtype=np.float32))))
                     self._echo.note_output(pcm, RECEIVE_SAMPLE_RATE, lvl)
+                    self.ui.set_audio_frame(chunk, RECEIVE_SAMPLE_RATE, "playback")
                     self.ui.set_audio_level(min(1.0, lvl / 2500.0))
                     # Relay output audio chunk to any connected browser/mobile live voice clients
                     from core.live_voice_engine import LiveVoiceEngine
