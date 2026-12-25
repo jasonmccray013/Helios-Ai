@@ -4,6 +4,26 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Release signing + versioning come from the environment (CI secrets), never
+// from committed files. Local debug builds work with none of these set:
+//   HELIOS_KEYSTORE_PATH / HELIOS_KEYSTORE_PASSWORD / HELIOS_KEY_ALIAS /
+//   HELIOS_KEY_PASSWORD  -> stable release signing (same key every build, so
+//                           updates install in place and keep app data)
+//   HELIOS_VERSION_CODE  -> CI sets 1000 + github.run_number
+//   HELIOS_VERSION_NAME  -> CI sets e.g. 0.1.<run_number>
+fun envOrProperty(name: String): String? =
+    System.getenv(name)?.takeIf { it.isNotBlank() }
+        ?: (findProperty(name) as String?)?.takeIf { it.isNotBlank() }
+
+val heliosKeystorePath = envOrProperty("HELIOS_KEYSTORE_PATH")
+val heliosKeystorePassword = envOrProperty("HELIOS_KEYSTORE_PASSWORD")
+val heliosKeyAlias = envOrProperty("HELIOS_KEY_ALIAS")
+val heliosKeyPassword = envOrProperty("HELIOS_KEY_PASSWORD")
+val hasReleaseSigning = listOf(
+    heliosKeystorePath, heliosKeystorePassword, heliosKeyAlias, heliosKeyPassword,
+).all { it != null } && file(heliosKeystorePath!!).exists()
+
+
 android {
     namespace = "com.heliosai.connect"
     compileSdk = 35
@@ -13,14 +33,38 @@ android {
         applicationId = "com.heliosai.connect"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = envOrProperty("HELIOS_VERSION_CODE")?.toIntOrNull() ?: 1
+        versionName = envOrProperty("HELIOS_VERSION_NAME") ?: "0.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(heliosKeystorePath!!)
+                storePassword = heliosKeystorePassword
+                keyAlias = heliosKeyAlias
+                keyPassword = heliosKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            // Only sign with the stable release key when CI provided it.
+            // Without it, assembleRelease falls back to the debug key and
+            // must NOT be distributed as an update (signature mismatch).
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+    }
+
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     compileOptions {
@@ -62,4 +106,6 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.4.0")
     implementation("androidx.camera:camera-view:1.4.0")
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
+
+    testImplementation("junit:junit:4.13.2")
 }
