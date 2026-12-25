@@ -15389,12 +15389,6 @@ class HeliosAiConnectDevicesPage(QFrame):
         self._cs_android_btn.clicked.connect(self._cinema_select_android)
         w0_row.addWidget(self._cs_android_btn)
         
-        self._cs_pc_btn = QPushButton("PC\n(Coming Soon)")
-        self._cs_pc_btn.setFixedSize(140, 80)
-        self._cs_pc_btn.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
-        self._cs_pc_btn.setEnabled(False)
-        self._cs_pc_btn.setStyleSheet("QPushButton { background: rgba(10, 12, 18, 120); color: rgba(255,255,255,0.2); border: 1px solid rgba(255,255,255,0.06); border-radius: 12px; }")
-        w0_row.addWidget(self._cs_pc_btn)
         w0_row.addStretch(1)
         w0_lay.addLayout(w0_row)
         w0_lay.addStretch(1)

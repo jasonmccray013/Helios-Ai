@@ -109,6 +109,18 @@ class DynamicToolRegistry:
         return FEATURES_DIR
 
     @classmethod
+    def _register(cls, skill: DynamicSkill) -> bool:
+        if skill.name in cls._skills:
+            logger.error("[Registry] Duplicate feature name '%s': %s conflicts with %s",
+                         skill.name, skill.skill_path, cls._skills[skill.name].skill_path)
+            return False
+        cls._skills[skill.name] = skill
+        for alias in skill.aliases:
+            if alias not in cls._skills:
+                cls._skills[alias] = skill
+        return True
+
+    @classmethod
     def initialize(cls) -> int:
         """Loads all valid features and skills from the codebase features/ directory and AppData vault."""
         cls._skills.clear()
@@ -147,14 +159,9 @@ class DynamicToolRegistry:
                             package_manifest = json.load(f)
                         meta = {**meta, **package_manifest}
 
-                    feat_name = meta.get("name", item.stem)
                     meta.setdefault("created_at", item.stat().st_mtime)
                     skill = DynamicSkill(item, meta)
-                    cls._skills[feat_name] = skill
-                    for alias in meta.get("aliases", []):
-                        if alias not in cls._skills:
-                            cls._skills[alias] = skill
-                    count += 1
+                    count += int(cls._register(skill))
                 except Exception as e:
                     logger.warning(f"[Registry] Failed to load codebase feature '{item.name}': {e}")
 
@@ -167,15 +174,14 @@ class DynamicToolRegistry:
                         with open(manifest_file, "r", encoding="utf-8") as f:
                             manifest = json.load(f)
                         skill = DynamicSkill(item, manifest)
-                        cls._skills[skill.name] = skill
-                        count += 1
+                        count += int(cls._register(skill))
                     except Exception as e:
                         logger.warning(f"[Registry] Failed to load feature package '{item.name}': {e}")
 
         # 2. Check legacy AppData skills vault for backward compatibility
         if APPDATA_SKILLS_DIR.exists():
             for item in APPDATA_SKILLS_DIR.iterdir():
-                if item.is_dir() and item.name not in cls._skills:
+                if item.is_dir():
                     manifest_file = item / "manifest.json"
                     code_file = item / "skill.py"
                     if manifest_file.exists() and code_file.exists():
@@ -183,8 +189,7 @@ class DynamicToolRegistry:
                             with open(manifest_file, "r", encoding="utf-8") as f:
                                 manifest = json.load(f)
                             skill = DynamicSkill(item, manifest)
-                            cls._skills[skill.name] = skill
-                            count += 1
+                            count += int(cls._register(skill))
                         except Exception:
                             pass
 
@@ -197,7 +202,8 @@ class DynamicToolRegistry:
         """Returns Gemini-compatible tool declarations for all active skills."""
         if not cls._initialized:
             cls.initialize()
-        return [skill.to_tool_declaration() for skill in cls._skills.values() if skill.active]
+        return [skill.to_tool_declaration() for name, skill in cls._skills.items()
+                if name == skill.name and skill.active]
 
     @classmethod
     def has_tool(cls, name: str) -> bool:

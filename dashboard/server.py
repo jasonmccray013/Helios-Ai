@@ -589,14 +589,10 @@ class DashboardServer:
             if intent_res.intent == "media_control":
                 try:
                     from actions import media_keys
-                    if intent_res.action == "volume_up": media_keys.volume_up()
-                    elif intent_res.action == "volume_down": media_keys.volume_down()
-                    elif intent_res.action == "volume_mute": media_keys.volume_mute()
-                    elif intent_res.action in ("media_pause", "media_play"): media_keys.media_play_pause()
-                    elif intent_res.action == "media_next": media_keys.media_next()
-                except Exception:
-                    pass
-                ack = intent_res.voice_ack or "Done, sir."
+                    result = media_keys.execute(intent_res.action, intent_res.parameters)
+                except Exception as exc:
+                    result = {"status": "error", "message": str(exc)}
+                ack = (intent_res.voice_ack or "Done, sir.") if result["status"] == "success" else f"Media control failed: {result['message']}"
                 await engine.speak_live_text(ack)
                 return
 

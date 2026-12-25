@@ -71,14 +71,22 @@ object AgentStateStore {
 
 object HeliosAiConnectCapabilities {
     val INITIAL = listOf(
-        "device_info",
-        "battery",
-        "flashlight",
-        "volume",
-        "media",
+        "get_device_info",
+        "get_battery",
+        "flashlight_on",
+        "flashlight_off",
         "launch_app",
-        "apps",
         "open_url",
-        "wifi_state",
+        "volume_get",
+        "volume_set",
+        "unlock_phone",
+        "file_list",
+        "file_read",
+        "file_write",
+        "file_delete",
+        "ui_dump",
+        "ui_tap",
+        "ui_swipe",
+        "ui_type",
     )
 }

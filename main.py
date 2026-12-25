@@ -1203,9 +1203,9 @@ TOOL_DECLARATIONS = [
         "name": "connect_execute",
         "description": (
             "Routes a Helios-Ai Connect command to a paired device through the gateway. "
-            "Use for actions such as launch_app, open_url, get_battery, capture_screen, take_photo, "
-            "clipboard_get, clipboard_set, send_file, receive_file, media_play, media_pause, volume_set, "
-            "notification_list, get_device_info, close_app, mouse_move, keyboard_type, unlock_phone, file_list, file_read, file_write, file_delete."
+            "Supported actions: get_device_info, get_battery, flashlight_on, flashlight_off, launch_app, "
+            "open_url, volume_get, volume_set, unlock_phone, file_list, file_read, file_write, file_delete, "
+            "ui_dump, ui_tap, ui_swipe, ui_type. "
             "Do not execute device operations directly anywhere else."
         ),
         "parameters": {
@@ -2799,25 +2799,13 @@ class HeliosAiLive:
             if intent_res.intent == "media_control":
                 def _run_media_control():
                     try:
-                        from actions.media_keys import volume_up, volume_down, volume_mute, volume_set, media_play_pause, media_next, media_previous
-                    except Exception:
-                        pass
-                    if intent_res.action == "volume_up":
-                        volume_up()
-                    elif intent_res.action == "volume_down":
-                        volume_down()
-                    elif intent_res.action == "volume_mute":
-                        volume_mute()
-                    elif intent_res.action == "volume_set":
-                        val = int(intent_res.parameters.get("value", 50))
-                        volume_set(val)
-                    elif intent_res.action in {"media_pause", "media_play"}:
-                        media_play_pause()
-                    elif intent_res.action == "media_next":
-                        media_next()
-                    elif intent_res.action == "media_previous":
-                        media_previous()
-                    if intent_res.voice_ack:
+                        from actions.media_keys import execute
+                        result = execute(intent_res.action, intent_res.parameters)
+                    except Exception as exc:
+                        result = {"status": "error", "message": str(exc)}
+                    if result["status"] != "success":
+                        self.speak(f"Media control failed: {result['message']}")
+                    elif intent_res.voice_ack:
                         self.speak(intent_res.voice_ack)
                 threading.Thread(target=_run_media_control, daemon=True).start()
                 return

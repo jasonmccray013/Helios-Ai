@@ -70,59 +70,34 @@ def _execute_action_name(parameters: dict[str, Any] | None) -> str:
     return str(params.get("action") or params.get("command") or "").strip()
 
 
+ANDROID_ACTION_PARAMETERS = {
+    "get_device_info": [],
+    "get_battery": [],
+    "flashlight_on": [],
+    "flashlight_off": [],
+    "launch_app": ["app_name"],
+    "open_url": ["url"],
+    "volume_get": [],
+    "volume_set": ["value"],
+    "unlock_phone": ["pin"],
+    "file_list": [],
+    "file_read": ["path"],
+    "file_write": ["path"],
+    "file_delete": ["path"],
+    "ui_dump": [],
+    "ui_tap": ["x", "y"],
+    "ui_swipe": ["x1", "y1", "x2", "y2"],
+    "ui_type": ["text"],
+}
+
+
 def _required_params_for_action(action: str) -> list[str]:
-    action = (action or "").strip().lower()
-    return {
-        "launch_app": ["app_name"],
-        "close_app": ["app_name"],
-        "open_url": ["url"],
-        "flashlight_on": [],
-        "flashlight_off": [],
-        "ring_phone": [],
-        "capture_screen": [],
-        "take_photo": [],
-        "clipboard_get": [],
-        "clipboard_set": ["text"],
-        "send_file": ["file_path"],
-        "receive_file": ["destination"],
-        "media_play": [],
-        "media_pause": [],
-        "volume_set": ["value"],
-        "notification_list": [],
-        "get_battery": [],
-        "get_device_info": [],
-        "mouse_move": ["x", "y"],
-        "keyboard_type": ["text"],
-        "ui_tap": ["x", "y"],
-        "ui_swipe": ["x1", "y1", "x2", "y2"],
-        "ui_type": ["text"],
-    }.get(action, [])
+    return ANDROID_ACTION_PARAMETERS.get((action or "").strip().lower(), [])
 
 
 def _required_capabilities_for_action(action: str) -> list[str]:
     action = (action or "").strip().lower()
-    return {
-        "launch_app": ["launch_app"],
-        "close_app": ["launch_app"],
-        "open_url": ["launch_app"],
-        "flashlight_on": [],
-        "flashlight_off": [],
-        "ring_phone": [],
-        "capture_screen": ["screen_capture"],
-        "take_photo": ["camera"],
-        "clipboard_get": ["clipboard"],
-        "clipboard_set": ["clipboard"],
-        "send_file": ["files"],
-        "receive_file": ["files"],
-        "media_play": ["media"],
-        "media_pause": ["media"],
-        "volume_set": ["media"],
-        "notification_list": ["notifications"],
-        "get_battery": ["battery"],
-        "get_device_info": ["device_info"],
-        "mouse_move": ["mouse"],
-        "keyboard_type": ["keyboard"],
-    }.get(action, [])
+    return [action] if action in ANDROID_ACTION_PARAMETERS else []
 
 
 def _format_devices(devices: list[dict[str, Any]]) -> str:
@@ -261,11 +236,13 @@ def connect_disconnect_device(parameters: dict[str, Any] | None = None, player=N
 def connect_execute(parameters: dict[str, Any] | None = None, player=None, speak=None) -> str:
     params = dict(parameters or {})
     target = _normalize_target(params)
-    action = _execute_action_name(params)
+    action = _execute_action_name(params).lower()
     if not target:
         return _fail("A target device is required.", "MISSING_PARAMETERS", action="connect_execute")
     if not action:
         return _fail("An action name is required.", "MISSING_PARAMETERS", device=target, action="connect_execute")
+    if action not in ANDROID_ACTION_PARAMETERS:
+        return _fail(f"Unsupported action: {action}", "UNKNOWN_COMMAND", device=target, action=action)
 
     command_parameters = dict(params.get("parameters") or {})
     for key, value in params.items():
@@ -273,10 +250,13 @@ def connect_execute(parameters: dict[str, Any] | None = None, player=None, speak
             command_parameters.setdefault(key, value)
 
     missing_params = [key for key in _required_params_for_action(action) if not str(command_parameters.get(key, "")).strip()]
-    if action == "launch_app" and not any(
-        str(command_parameters.get(key, "")).strip() for key in ("app_name", "package", "package_name")
-    ):
-        missing_params = ["app_name"]
+    if action == "launch_app":
+        missing_params = [] if any(
+            str(command_parameters.get(key, "")).strip()
+            for key in ("app_name", "package", "package_name")
+        ) else ["app_name"]
+    if action == "volume_set" and str(command_parameters.get("percentage", "")).strip():
+        missing_params = []
     if missing_params:
         return _dump({
             "success": False,
@@ -308,12 +288,8 @@ def connect_execute(parameters: dict[str, Any] | None = None, player=None, speak
         if result is None:
             result = service.route_command(target, action, command_parameters)
         if not isinstance(result, dict):
-            return _dump({
-                "success": True,
-                "device": target,
-                "action": action,
-                "data": result,
-            })
+            return _fail("Gateway returned an invalid command result.", "COMMAND_FAILED",
+                         device=target, action=action)
 
         result.setdefault("device", target)
         result.setdefault("action", action)
