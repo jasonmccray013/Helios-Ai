@@ -461,19 +461,23 @@ def circuit_assembler(
         circuit_data = PRESET_SERVO_ARDUINO
 
     # 2. If screen analysis requested or no preset matched
-    if not circuit_data or clean_action == "analyze_screen" or "screen" in full_prompt:
+    screen_requested = (clean_action == "analyze_screen" or "screen" in full_prompt
+                        or (not circuit_data and ("see" in full_prompt or "look" in full_prompt)))
+    if not circuit_data or screen_requested:
         img_bytes = None
-        if clean_action == "analyze_screen" or "screen" in full_prompt or "see" in full_prompt or "look" in full_prompt:
+        if screen_requested:
             logger.info("[CircuitAssembler] Capturing desktop screen for hardware vision analysis...")
             img_bytes = capture_screen_image()
+            if not img_bytes:
+                return {"status": "error", "message": "Could not capture the screen. Provide component names or a clearer screen view."}
 
         solved = solve_circuit_with_ai(prompt=components or query or full_prompt, image_bytes=img_bytes)
-        if solved and solved.get("components") and solved.get("wires"):
+        if (isinstance(solved, dict)
+                and isinstance(solved.get("components"), list) and solved["components"]
+                and isinstance(solved.get("wires"), list) and solved["wires"]):
             circuit_data = solved
-
-    # Fallback to default if AI unavailable
-    if not circuit_data:
-        circuit_data = PRESET_DHT11_ARDUINO_PRO_MINI
+        else:
+            return {"status": "error", "message": "Could not solve the circuit. Provide component names or a clearer screen view and try again."}
 
     # 3. Launch HUD Window on UI thread
     try:
@@ -498,6 +502,7 @@ def circuit_assembler(
             show_circuit_schematic(circuit_data)
     except Exception as e:
         logger.error(f"[CircuitAssembler] Failed to display Circuit HUD: {e}")
+        return {"status": "error", "message": f"Failed to display Circuit HUD: {e}"}
 
     # Build concise text summary for conversational agent
     title = circuit_data.get("title", "Circuit Assembly")
@@ -515,8 +520,8 @@ def circuit_assembler(
     html_file = OUTPUT_DIR / "circuit_schematic.html"
     try:
         html_file.write_text(generate_circuit_html(circuit_data), encoding="utf-8")
-    except Exception:
-        pass
+    except Exception as e:
+        return {"status": "error", "message": f"Failed to save circuit schematic: {e}"}
 
     return {
         "status": "success",
