@@ -1,4 +1,6 @@
-from unittest.mock import patch
+import sys
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from core.dynamic_registry import DynamicToolRegistry
 from core.skill_crucible import SkillCrucible
@@ -31,9 +33,55 @@ def test_forged_feature_registers_and_executes(tmp_path):
 
             assert result["success"] is True, result
             assert DynamicToolRegistry.execute_sync("forge_smoke_test", {}) == "forge smoke test passed"
+            features = tmp_path / "features"
+            assert (features / "forge_smoke_test.py").exists()
+            assert not (features / "forge_smoke_test" / "skill.py").exists()
+            assert sum(item["name"] == "forge_smoke_test" for item in DynamicToolRegistry.get_tool_declarations()) == 1
+            assert DynamicToolRegistry.get_skill("forge_smoke_test").skill_path == features / "forge_smoke_test.py"
     finally:
         DynamicToolRegistry._skills = original_skills
         DynamicToolRegistry._initialized = original_initialized
+
+
+def test_forge_replaces_legacy_package_module(tmp_path):
+    features = tmp_path / "features"
+    package = features / "legacy"
+    package.mkdir(parents=True)
+    (package / "skill.py").write_text("def execute(**kwargs): return 'old'")
+    payload = {"success": True, "manifest": {"name": "legacy"}, "code": "def execute(**kwargs): return 'new'"}
+    original_skills = DynamicToolRegistry._skills.copy()
+    original_initialized = DynamicToolRegistry._initialized
+    try:
+        with (
+            patch("core.dynamic_registry.FEATURES_DIR", features),
+            patch("core.dynamic_registry.APPDATA_SKILLS_DIR", tmp_path / "vault"),
+            patch.object(SkillForge, "_call_llm_synthesizer", return_value=payload),
+            patch.object(SkillCrucible, "resolve_dependencies", return_value=(True, "")),
+        ):
+            result = SkillForge.forge_skill("legacy", "legacy")
+            assert result["success"] is True, result
+            assert not (package / "skill.py").exists()
+            assert DynamicToolRegistry.execute_sync("legacy", {}) == "new"
+            assert sum(item["name"] == "legacy" for item in DynamicToolRegistry.get_tool_declarations()) == 1
+    finally:
+        DynamicToolRegistry._skills = original_skills
+        DynamicToolRegistry._initialized = original_initialized
+
+
+def test_forge_prompts_require_verified_tls_and_explicit_errors(monkeypatch):
+    generate = Mock(return_value=SimpleNamespace(text='{"manifest": {}, "code": "pass"}'))
+    genai = SimpleNamespace(Client=lambda **kwargs: SimpleNamespace(models=SimpleNamespace(generate_content=generate)))
+    monkeypatch.setitem(sys.modules, "google", SimpleNamespace(genai=genai))
+    monkeypatch.setattr("core.skill_forge._get_gemini_api_key", lambda: "test-key")
+    assert SkillForge._call_llm_synthesizer("goal", "", "")["success"]
+    synthesis_prompt = generate.call_args.kwargs["config"]["system_instruction"]
+    assert SkillForge._repair_code("pass", "failure", "goal")["success"]
+    repair_prompt = generate.call_args.kwargs["contents"]
+    for prompt in (synthesis_prompt, repair_prompt):
+        assert "verify=False" not in prompt
+        assert "_create_unverified_context" not in prompt
+        assert "TLS" in prompt
+        assert "explicit error" in prompt
 
 
 def test_crucible_detects_error_dictionary_in_sandbox():

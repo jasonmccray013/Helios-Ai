@@ -179,10 +179,9 @@ class SkillForge:
             target_dir.mkdir(parents=True, exist_ok=True)
             with open(target_dir / "manifest.json", "w", encoding="utf-8") as f:
                 json.dump(manifest, f, indent=4)
-            with open(target_dir / "skill.py", "w", encoding="utf-8") as f:
-                f.write(feature_code)
             with open(target_dir / "test_cases.json", "w", encoding="utf-8") as f:
                 json.dump(test_cases, f, indent=4)
+            (target_dir / "skill.py").unlink(missing_ok=True)
 
             # 4. Hot-Load into Dynamic Registry
             DynamicToolRegistry.initialize()
@@ -254,9 +253,9 @@ Skill Architecture Guidelines:
    - In `execute(**kwargs)`, ALWAYS assign safe fallback defaults to all expected parameters (e.g. `query = kwargs.get('query') or kwargs.get('search') or 'headphones'`).
    - If called with empty kwargs `{}` (such as during sandbox verification), the skill MUST execute cleanly without throwing KeyError or TypeError.
 4. Resilient Network & Safe SSL Handling:
-   - When external live data or web downloads are needed, prefer `requests` with `timeout=8, verify=False`, OR if using `urllib`, ALWAYS bypass Windows SSL verification via `import ssl; ctx = ssl._create_unverified_context()` because Python on Windows frequently throws `[SSL: CERTIFICATE_VERIFY_FAILED]`.
-   - NEVER require or assume environment API keys (e.g. `GIPHY_API_KEY`, `OPENAI_API_KEY`). Skills must be 100% self-contained and run out of the box using public open APIs (such as Tenor public key `LIVDSRZULELA` or open REST) or local Python logic.
-   - If any network call fails or times out, ALWAYS catch generic `Exception` and supply a working fallback so `execute()` NEVER returns an `{'error': ...}` dictionary.
+   - Use normal TLS certificate verification for network requests and set a timeout.
+   - Do not assume API keys are configured; report missing credentials explicitly.
+   - On network, credential, or data failure, return an explicit error result. Never invent data or present a substitute as the requested real data.
    - Do NOT use heavy scrapers (avoid selenium/playwright).
 5. Visual Deliverables, Images, GIFs, & UI Cards:
    - If the user asks for images, drawings, graphics, headphones, cars, animals, cartoons, plots, scorecards, charts, or GIFs:
@@ -266,7 +265,7 @@ Skill Architecture Guidelines:
         `image_path = os.path.join(output_dir, f'{actual_name}_output.png')`
      b) For diagrams, illustrations, charts, or tech visuals: Generate the visual NATIVELY using `PIL` (`from PIL import Image, ImageDraw, ImageFont`) or `matplotlib` (`import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt`).
         Style it with a sleek cyberpunk dark theme: dark slate background `#0B0F19` or `#030712`, glowing cyan `#00F0FF`, ice cyan `#38BDF8`, emerald `#10B981`, and white `#FFFFFF`.
-     c) For web images/GIFs: Attempt downloading using safe SSL context or requests, but if download fails or if network is unavailable, IMMEDIATELY fall back to drawing a crisp high-tech visual deliverable using PIL/matplotlib so execution always succeeds and displays on screen.
+     c) For web images/GIFs: Download with normal TLS verification. If downloading fails, return an explicit error rather than presenting a drawing as the requested image.
      d) Return format for visuals:
         `return {'image_path': image_path, 'title': '...', 'summary': '...'}`
         This triggers Helios-Ai's HUD Result Wing to immediately display the card!
@@ -369,10 +368,10 @@ Broken Code:
 Critical Repair Instructions:
 1. Ensure `def execute(**kwargs)` handles empty or missing kwargs with safe defaults.
 2. If using `matplotlib`, ensure `import matplotlib; matplotlib.use('Agg')` is placed before `pyplot`.
-3. If making HTTP requests, use `requests` with `timeout=8, verify=False` or `urllib` with `ssl._create_unverified_context()`. NEVER assume custom library exceptions or unset API keys (like GIPHY_API_KEY).
-4. If downloading an image or media fails or has SSL errors, NEVER just return an error dictionary. Generate the image natively using PIL (Pillow) or matplotlib and save to `Helios-Ai/deliverables/<name>.png`.
-5. Return a clean deliverable dictionary with `'image_path'`, `'title'`, `'summary'` if visual, or clean structured output.
-6. The test runner checks that the returned value does NOT contain an `'error'` key. Do not return `{{'error': '...'}}`. If an error occurs, provide a graceful fallback result.
+3. Use normal TLS certificate verification and a timeout for HTTP requests; do not assume API keys are configured.
+4. On network, credential, or data failure, return an explicit error rather than inventing data or presenting a drawing as downloaded media.
+5. Return a deliverable dictionary with `'image_path'`, `'title'`, `'summary'` only when the requested visual was actually produced, or clean structured output.
+6. Handle verification failures without fabricating successful results.
 7. Return ONLY a JSON object:
 {{
     "code": "Fully corrected, runnable Python code"
