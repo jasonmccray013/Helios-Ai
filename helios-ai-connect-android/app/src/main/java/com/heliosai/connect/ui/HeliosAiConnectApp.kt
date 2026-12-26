@@ -123,13 +123,26 @@ fun HeliosAiConnectApp(
     var manualHost by rememberSaveable { mutableStateOf("") }
     var manualPort by rememberSaveable { mutableStateOf("8765") }
     var scanError by rememberSaveable { mutableStateOf<String?>(null) }
+    var discovering by rememberSaveable { mutableStateOf(false) }
+    var discoveryMessage by rememberSaveable { mutableStateOf<String?>(null) }
 
     DisposableEffect(Unit) {
         onDispose { discovery.stop() }
     }
 
-    val cameraGranted = remember { ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED }
-    val notificationsGranted = remember { Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED }
+    // Permission results arrive via MainActivity launchers; re-check on every
+    // ON_RESUME so granting in the system dialog updates this UI. A plain
+    // remember{} here froze the initial values and made Allow/Continue look dead.
+    var permissionTick by remember { mutableStateOf(0) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) permissionTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val cameraGranted = remember(permissionTick) { ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED }
+    val notificationsGranted = remember(permissionTick) { Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED }
     
     val setupMissing = listOfNotNull(
         if (!cameraGranted) "Camera" else null,
@@ -206,7 +219,12 @@ fun HeliosAiConnectApp(
                         onHostChange = { manualHost = it }, onPortChange = { manualPort = it },
                         onDismiss = { showManual = false },
                         onConnect = {
-                            val p = manualPort.toIntOrNull() ?: 8765
+                            val p = manualPort.toIntOrNull()
+                            if (manualHost.isBlank() || p == null || p !in 1..65535) {
+                                AgentStateStore.setError("Enter a valid PC IP/host and port (1-65535).")
+                                discoveryMessage = "Enter a valid PC IP/host and port (1-65535)."
+                                return@ManualConnectDialog
+                            }
                             AgentStateStore.setGateway(GatewayEndpoint(name = "Helios-Ai PC", host = manualHost.trim(), port = p))
                             AgentStateStore.setStatus("Manual endpoint selected")
                             onStartService()
@@ -216,20 +234,31 @@ fun HeliosAiConnectApp(
                     )
                 } else {
                     ConnectChoiceScreen(
-                        onScanQr = { 
+                        discovering = discovering,
+                        discoveryMessage = discoveryMessage,
+                        onScanQr = {
                             if (!cameraGranted) onRequestCameraPermission()
-                            navController.navigate("scanner") 
+                            navController.navigate("scanner")
                         },
                         onEnterIp = { showManual = true },
                         onFindLocal = {
+                            discovering = true
+                            discoveryMessage = "Searching this Wi-Fi network for Helios-Ai…"
+                            AgentStateStore.setError(null)
                             discovery.start(
                                 onFound = {
+                                    discovering = false
+                                    discoveryMessage = "Found ${it.name} at ${it.host}:${it.port}. Connecting…"
                                     AgentStateStore.setGateway(it)
-                                    AgentStateStore.setStatus("Gateway Online")
+                                    AgentStateStore.setStatus("Gateway found by discovery")
                                     onStartService()
                                     navController.navigate("connected_anim")
                                 },
-                                onError = { AgentStateStore.setError(it) }
+                                onError = {
+                                    discovering = false
+                                    discoveryMessage = it
+                                    AgentStateStore.setError(it)
+                                }
                             )
                         }
                     )
@@ -352,14 +381,26 @@ fun AboutScreen(onNext: () -> Unit) {
 }
 
 @Composable
-fun ConnectChoiceScreen(onScanQr: () -> Unit, onEnterIp: () -> Unit, onFindLocal: () -> Unit) {
+fun ConnectChoiceScreen(
+    discovering: Boolean = false,
+    discoveryMessage: String? = null,
+    onScanQr: () -> Unit,
+    onEnterIp: () -> Unit,
+    onFindLocal: () -> Unit,
+) {
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         GlassCard {
             Text("Pair Device", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
             Spacer(modifier = Modifier.height(24.dp))
             Button(onClick = onScanQr, modifier = Modifier.fillMaxWidth()) { Text("Scan QR Code") }
             Spacer(modifier = Modifier.height(12.dp))
-            OutlinedButton(onClick = onFindLocal, modifier = Modifier.fillMaxWidth()) { Text("Auto Discover") }
+            OutlinedButton(onClick = onFindLocal, enabled = !discovering, modifier = Modifier.fillMaxWidth()) {
+                Text(if (discovering) "Searching…" else "Auto Discover")
+            }
+            discoveryMessage?.let { msg ->
+                Spacer(Modifier.height(12.dp))
+                Text(msg, color = androidx.compose.ui.graphics.Color.White, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
             Spacer(modifier = Modifier.height(12.dp))
             TextButton(onClick = onEnterIp) { Text("Enter IP Manually", color = androidx.compose.ui.graphics.Color.White) }
         }
@@ -627,6 +668,8 @@ private fun QrScannerScreen(
     var previewReady by remember { mutableStateOf(false) }
     var scanHandled by remember { mutableStateOf(false) }
     val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
+    var cameraError by remember { mutableStateOf<String?>(null) }
+    val hasCameraPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
     DisposableEffect(Unit) {
         onDispose {
@@ -641,6 +684,12 @@ private fun QrScannerScreen(
             Spacer(Modifier.size(48.dp))
         }
         Spacer(Modifier.height(16.dp))
+        if (!hasCameraPermission) {
+            Text("Camera permission is needed to scan the pairing QR code.", color = androidx.compose.ui.graphics.Color.White)
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = onRequestPermission, modifier = Modifier.fillMaxWidth()) { Text("Allow Camera") }
+            Spacer(Modifier.height(12.dp))
+        }
         Card(modifier = Modifier.fillMaxWidth().height(420.dp), shape = RoundedCornerShape(20.dp)) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
@@ -648,6 +697,7 @@ private fun QrScannerScreen(
                     PreviewView(viewContext).also { previewView ->
                         val cameraProviderFuture = ProcessCameraProvider.getInstance(viewContext)
                         cameraProviderFuture.addListener({
+                          try {
                             val cameraProvider = cameraProviderFuture.get()
                             val preview = Preview.Builder().build()
                             val imageAnalysis = ImageAnalysis.Builder()
@@ -687,6 +737,9 @@ private fun QrScannerScreen(
                             )
                             preview.setSurfaceProvider(previewView.surfaceProvider)
                             previewReady = true
+                          } catch (e: Exception) {
+                            cameraError = "Camera failed to start: ${e.message ?: e.javaClass.simpleName}. Check camera permission."
+                          }
                         }, ContextCompat.getMainExecutor(viewContext))
                     }
                 }
@@ -695,6 +748,10 @@ private fun QrScannerScreen(
         if (!previewReady) {
             Spacer(Modifier.height(12.dp))
             Text("Camera is preparing.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        cameraError?.let {
+            Spacer(Modifier.height(8.dp))
+            Text(it, color = MaterialTheme.colorScheme.error)
         }
         if (!errorText.isNullOrBlank()) {
             Spacer(Modifier.height(8.dp))
