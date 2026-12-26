@@ -10,10 +10,12 @@ during that gap is how an assistant hears its own last sentence and answers
 itself. This module lets the tail drop our own voice while still passing a user
 who replies instantly, instead of blanket-muting.
 
-Interrupting mid-sentence by voice is the other thing it can do, and everything
-needed for it is here and tested — but it depends on the listener's room, so it
-stays switched off until it can be tried on real hardware. See the note in
-`_listen_audio` for how little it takes to turn back on.
+Interrupting mid-sentence by voice is the other thing it can do: the policy
+around it (energy floor, onset grace, settings toggle/sensitivity, recording
+what was interrupted) lives in core/barge_in.py, and main.py's `_listen_audio`
+feeds mic frames through both. It still depends on the listener's room and
+has NOT been proven on real mic/speaker hardware; there is no true AEC here,
+so headphones or an OS/driver AEC mic remain the reliable setup.
 
 The problem with a level test
 -----------------------------
@@ -59,7 +61,11 @@ import numpy as np
 _BAND_EDGES = (200, 400, 700, 1100, 1700, 2600, 3800, 5200, 7000)
 
 _HISTORY_S = 1.5      # how far back an echo could plausibly have been played
-_MIN_LEVEL = 0.06     # below this the mic is room noise; nothing to decide
+# Levels passed to this module are RMS normalised to full scale
+# (int16 RMS / 32767), for BOTH mic and playback. They used to be mixed
+# units (mic normalised, playback raw RMS), which put the mic permanently
+# under _MIN_LEVEL and made barge-in effectively deaf.
+_MIN_LEVEL = 0.0025   # ~RMS 82: below this the mic is room noise
 
 # The threshold is not a tuned constant. It is placed just above essentially ALL
 # the echo this particular room has been seen to produce. Residuals measured on
@@ -121,7 +127,8 @@ class EchoGuard:
     small FFT each.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, sensitivity: float = 0.5) -> None:
+        self._sensitivity = min(1.0, max(0.0, float(sensitivity)))
         self._hist: list[tuple[float, np.ndarray, float]] = []   # (t, bands, level)
         self._gain = 0.6          # mic level per unit of output level; learned
         self._seen = 0            # how many echo blocks the estimate has seen
@@ -161,12 +168,30 @@ class EchoGuard:
     @property
     def threshold(self) -> float:
         """The residual a block must clear right now to count as a voice."""
-        return max(_MIN_USER, self._head * _HEAD_MULT)
+        scale = 1.25 - 0.5 * self._sensitivity   # eager lowers the bar
+        return max(_MIN_USER * scale, self._head * _HEAD_MULT * scale)
+
+    def set_sensitivity(self, sensitivity: float) -> None:
+        """0.0 = hard to interrupt (echo-safe), 1.0 = eager. From the
+        barge_in_sensitivity setting; see core/barge_in.py."""
+        try:
+            self._sensitivity = min(1.0, max(0.0, float(sensitivity)))
+        except (TypeError, ValueError):
+            pass
+
+    @property
+    def sensitivity(self) -> float:
+        return self._sensitivity
 
     @property
     def required_blocks(self) -> int:
         """Consecutive positive blocks before an interruption is believed."""
-        return _BLOCKS_NORMAL if self.reliable else _BLOCKS_NOISY
+        base = _BLOCKS_NORMAL if self.reliable else _BLOCKS_NOISY
+        if self._sensitivity >= 0.75:
+            return max(2, base - 2)
+        if self._sensitivity <= 0.25:
+            return base + 2
+        return base
 
     @property
     def last_similarity(self) -> float:
@@ -177,6 +202,7 @@ class EchoGuard:
         """Playback stopped — drop the history, keep what was learned."""
         self._hist.clear()
         self._last_sim = 0.0
+        self._run = 0
 
     # ── the two entry points ────────────────────────────────────────────────
 
@@ -201,7 +227,7 @@ class EchoGuard:
                 # far from the speaker). Record that, or the window stays
                 # empty and the first person to speak gets mistaken for
                 # the calibration sample.
-                if self._hist and max(h[2] for h in self._hist) > 0.15:
+                if self._hist and max(h[2] for h in self._hist) > 0.005:
                     self._residuals.append(0.0)
                     if len(self._residuals) > _FLOOR_WINDOW:
                         del self._residuals[:-_FLOOR_WINDOW]
@@ -280,7 +306,7 @@ class EchoGuard:
 
             # Comfortably just us: also a safe moment to learn how loudly this
             # room returns our voice.
-            if best_res <= self._floor * 1.15 and best_level > 0.05:
+            if best_res <= self._floor * 1.15 and best_level > 0.002:
                 obs = level / max(best_level, 1e-6)
                 self._gain += (min(obs, 3.0) - self._gain) * 0.08
                 self._seen = min(self._seen + 1, 999)

@@ -83,6 +83,24 @@ Type or speak requests such as:
 Results depend on the selected backend and configured integrations. Generated
 content and proposed actions should be reviewed.
 
+### Voice provider (Gemini / ElevenLabs / system)
+
+Settings → Voice chooses who speaks replies and announcements: Gemini
+(Charon, default), ElevenLabs, or the system voice (Edge/SAPI). ElevenLabs
+needs your own API key (Settings → Voice, stored in `api_keys.json` as
+`elevenlabs_api_key`, or the `ELEVENLABS_API_KEY` environment variable) and
+uses your ElevenLabs credits per character. Refresh voices loads your
+account's voice list; model, stability, similarity, and style are adjustable,
+and Test voice plays a sample. Speech is streamed for low latency and
+barge-in stops it. If ElevenLabs fails (bad key, no credits, offline),
+Helios-Ai logs an explicit notice and falls back to the system voice unless
+fallback is turned off — it never pretends the ElevenLabs voice played.
+Persona presets (including "Assertive & Loyal (female)") set an editable
+persona prompt plus suggested sliders; pick a matching voice from your list,
+since a preset cannot change a voice's identity. Note: live Gemini duplex
+conversation audio still uses Gemini's native voice; the provider choice
+governs spoken replies/announcements routed through `speak()`.
+
 ## Architecture
 
 ```text

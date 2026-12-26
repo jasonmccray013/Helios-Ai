@@ -778,13 +778,33 @@ class DashboardServer:
 
             if intent_res.intent == "open_app":
                 app_name = intent_res.parameters.get("app_name", "")
-                ack = intent_res.voice_ack or f"Opening {app_name}, sir."
                 print(f"[Dashboard LiveVoice] [EXEC] Executing open_app: {app_name}")
                 from actions.open_app import open_app
+                from core.verification import (
+                    FAILED as _V_FAILED,
+                    VERIFIED as _V_VERIFIED,
+                    capture_pre_state,
+                    verify_tool_result,
+                )
+                pre = capture_pre_state("open_app", {"app_name": app_name})
+                result = ""
                 try:
-                    open_app({"app_name": app_name})
+                    result = open_app({"app_name": app_name})
                 except Exception as _e_app:
                     print(f"[Dashboard LiveVoice] Error launching app: {_e_app}")
+                    result = f"Error opening {app_name}: {_e_app}"
+                verdict = await asyncio.to_thread(
+                    verify_tool_result, "open_app", {"app_name": app_name},
+                    result, pre)
+                print(f"[Dashboard LiveVoice] Verification [open_app]: "
+                      f"{verdict.status} — {verdict.detail}")
+                if verdict.status == _V_VERIFIED:
+                    ack = intent_res.voice_ack or f"Opening {app_name}, sir."
+                elif verdict.status == _V_FAILED:
+                    ack = f"I couldn't confirm {app_name} opened, sir."
+                else:
+                    ack = (f"I sent the launch for {app_name}, sir, "
+                           "but couldn't verify it opened.")
                 try:
                     await websocket.send_text(json.dumps({
                         "type": "transcript",
@@ -798,12 +818,34 @@ class DashboardServer:
                 return
 
             if intent_res.intent == "media_control":
+                from core.verification import (
+                    FAILED as _V_FAILED,
+                    VERIFIED as _V_VERIFIED,
+                    capture_pre_state,
+                    verify_tool_result,
+                )
+                verify_args = {"action": intent_res.action,
+                               **dict(intent_res.parameters or {})}
+                pre = capture_pre_state("computer_settings", verify_args)
                 try:
                     from actions import media_keys
                     result = media_keys.execute(intent_res.action, intent_res.parameters)
                 except Exception as exc:
                     result = {"status": "error", "message": str(exc)}
-                ack = (intent_res.voice_ack or "Done, sir.") if result["status"] == "success" else f"Media control failed: {result['message']}"
+                if result["status"] != "success":
+                    ack = f"Media control failed: {result['message']}"
+                else:
+                    verdict = await asyncio.to_thread(
+                        verify_tool_result, "computer_settings", verify_args,
+                        "Media key sent.", pre)
+                    print(f"[Dashboard LiveVoice] Verification [media_control]: "
+                          f"{verdict.status} — {verdict.detail}")
+                    if verdict.status == _V_FAILED:
+                        ack = f"That didn't take effect, sir. {verdict.detail}"
+                    elif verdict.status == _V_VERIFIED:
+                        ack = intent_res.voice_ack or "Done, sir."
+                    else:
+                        ack = "Sent, sir — I can't confirm the player responded."
                 await engine.speak_live_text(ack)
                 return
 
@@ -1291,7 +1333,7 @@ class DashboardServer:
                             payload = json.loads(msg["text"])
                             msg_type = payload.get("type")
                             if msg_type == "interrupt":
-                                engine.trigger_interruption(source="browser_ws")
+                                engine.trigger_interruption(source="browser_ws", force=True)  # explicit client interrupt, not voice
                             elif msg_type == "user_speech":
                                 text_cmd = (payload.get("text") or "").strip()
                                 if text_cmd:

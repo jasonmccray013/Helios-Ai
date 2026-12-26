@@ -71,10 +71,117 @@ class ProviderRegistry:
         return results
 
 
+# ---------------------------------------------------------------------------
+# Post-action verification: a command being accepted is not the same as the
+# device reaching the requested state.  execute_device_action compares the
+# expected state against a re-read (the provider's own post-command re-read
+# when it does one, otherwise get_status) and reports verified / unverified
+# / failed.  Stored device state is only ever written from observed state,
+# never from the claim.
+# ---------------------------------------------------------------------------
+
+_STATE_KEYS = ("brightness", "speed", "temperature", "color_temp_kelvin",
+               "mode", "light_mode", "hvac_mode", "state", "sleep", "led",
+               "timer_hours", "percentage")
+_MODE_ALIASES = ("mode", "light_mode", "hvac_mode", "state")
+_TOLERANCES = {"brightness": 2, "speed": 0, "temperature": 0.6,
+               "color_temp_kelvin": 50, "percentage": 2}
+
+
+def _expected_state(action: str, payload: dict[str, Any],
+                    device: dict[str, Any]) -> dict[str, Any]:
+    payload = payload or {}
+    if action == "power":
+        return {"is_on": bool(payload.get("is_on"))} if "is_on" in payload else {}
+    if action == "toggle":
+        return {"is_on": not bool(device.get("is_on"))}
+    if action in ("brightness", "speed", "sleep", "led"):
+        return {action: payload[action]} if action in payload else {}
+    if action == "timer":
+        return {"timer_hours": payload["timer"]} if "timer" in payload else {}
+    if action == "temperature":
+        if "temperature" not in payload:
+            return {}
+        value = payload["temperature"]
+        # Lights take colour temperature in Kelvin; climate takes degrees.
+        if isinstance(value, (int, float)) and value > 100:
+            return {"color_temp_kelvin": value}
+        return {"temperature": value}
+    if action == "mode":
+        return {"mode": payload["mode"]} if "mode" in payload else {}
+    return {}  # restart and anything else: no state to compare
+
+
+def _observed_state(source: dict[str, Any]) -> dict[str, Any]:
+    observed: dict[str, Any] = {}
+    if isinstance(source.get("is_on"), bool):
+        observed["is_on"] = source["is_on"]
+    traits = source.get("traits") if isinstance(source.get("traits"), dict) else {}
+    for key in _STATE_KEYS:
+        if key in traits and traits[key] is not None:
+            observed[key] = traits[key]
+        elif key in source and source[key] is not None:
+            observed[key] = source[key]
+    return observed
+
+
+def _state_matches(key: str, expected: Any, observed: dict[str, Any]) -> bool | None:
+    """True/False when comparable, None when the re-read says nothing."""
+    candidates = _MODE_ALIASES if key == "mode" else (key,)
+    for candidate in candidates:
+        if candidate not in observed:
+            continue
+        actual = observed[candidate]
+        if isinstance(expected, bool) or isinstance(actual, bool):
+            return bool(expected) == bool(actual)
+        if isinstance(expected, (int, float)) and isinstance(actual, (int, float)):
+            return abs(float(expected) - float(actual)) <= _TOLERANCES.get(key, 0)
+        return str(expected).strip().lower() == str(actual).strip().lower()
+    return None
+
+
+def _compare_state(expected: dict[str, Any], observed: dict[str, Any],
+                   method: str, attempts: int = 1) -> dict[str, Any]:
+    if not expected:
+        return {"status": "unverified", "method": method,
+                "detail": "this action has no device state that can be re-read",
+                "expected": expected, "observed": observed, "attempts": attempts}
+    verdicts = {key: _state_matches(key, value, observed)
+                for key, value in expected.items()}
+    if any(v is False for v in verdicts.values()):
+        return {"status": "failed", "method": method,
+                "detail": "device state after the command does not match the request",
+                "expected": expected, "observed": observed, "attempts": attempts}
+    if all(v is True for v in verdicts.values()):
+        return {"status": "verified", "method": method,
+                "detail": "device re-read confirms the requested state",
+                "expected": expected, "observed": observed, "attempts": attempts}
+    return {"status": "unverified", "method": method,
+            "detail": "the re-read did not report the requested state fields",
+            "expected": expected, "observed": observed, "attempts": attempts}
+
+
+def _worst_verification(verifications: list[dict[str, Any]]) -> dict[str, Any]:
+    if not verifications:
+        return {"status": "unverified", "method": "device_state_reread",
+                "detail": "no device action was verified",
+                "expected": None, "observed": None, "attempts": 0}
+    rank = {"failed": 0, "unverified": 1, "verified": 2, "not_applicable": 3}
+    worst = min(verifications, key=lambda v: rank.get(v.get("status"), 1))
+    counts: dict[str, int] = {}
+    for v in verifications:
+        counts[v.get("status", "unverified")] = counts.get(v.get("status", "unverified"), 0) + 1
+    return {**worst, "detail": f"{worst.get('detail', '')} "
+            f"({', '.join(f'{n} {k}' for k, n in sorted(counts.items()))})",
+            "observed": {"devices": len(verifications), **counts}}
+
+
 class SmartHomeService:
-    def __init__(self, storage: SmartHomeStorage | None = None):
+    def __init__(self, storage: SmartHomeStorage | None = None,
+                 verification_sleeper=None):
         self._storage = storage or SmartHomeStorage()
         self._registry = ProviderRegistry()
+        self._verification_sleeper = verification_sleeper or time.sleep
 
     def list_platforms(self) -> list[PlatformInfo]:
         return self._registry.platforms()
@@ -121,11 +228,81 @@ class SmartHomeService:
         account = self._storage.get_provider_account(device["provider_account_id"])
         runtime_device = dict(device)
         runtime_device["provider_credentials"] = (account or {}).get("credentials", {})
-        result = provider.execute(runtime_device, action, payload)
-        self._storage.update_device(device_id, is_on=result.get("is_on"), traits=result.get("traits"))
-        self._storage.log_activity(device["name"], str(result.get("detail", "Device updated.")))
+        result = provider.execute(runtime_device, action, payload) or {}
+        verification, observed = self._verify_device_action(
+            provider, runtime_device, action, payload or {}, result)
+        name = str(device.get("name") or "Device")
+        if verification["status"] == "verified":
+            detail = str(result.get("detail") or f"{name} updated.")
+        elif verification["status"] == "failed":
+            detail = (f"{name}: command sent, but the device still reports "
+                      f"{verification['observed']} (expected {verification['expected']}).")
+        else:
+            detail = (f"{name}: command sent, but the new state is unconfirmed — "
+                      f"{verification['detail']}.")
+        if observed is not None:
+            # Only observed state is stored.  An unverified claim must not
+            # overwrite what the device last actually reported.
+            traits = dict(result.get("traits") or {})
+            if not result.get("state_reread"):
+                traits = {**(device.get("traits") or {}),
+                          **{k: v for k, v in observed.items() if k != "is_on"}}
+            self._storage.update_device(
+                device_id,
+                is_on=observed.get("is_on", result.get("is_on")),
+                traits=traits,
+            )
+        self._storage.log_activity(name, detail)
         updated = self._storage.get_device(device_id)
-        return {"device": updated, "detail": result.get("detail", "Device updated.")}
+        return {"device": updated, "detail": detail, "verification": verification}
+
+    def _verify_device_action(self, provider, runtime_device, action, payload,
+                              result) -> tuple[dict[str, Any], dict[str, Any] | None]:
+        """Compare expected state with a re-read.  Returns (verification,
+        observed-or-None); observed is None when nothing was re-read, in
+        which case stored state is left untouched."""
+        expected = _expected_state(action, payload, runtime_device)
+        if result.get("state_reread"):
+            observed = _observed_state(result)
+            verification = _compare_state(expected, observed, "provider_state_reread")
+            if verification["status"] != "failed":
+                return verification, observed
+            # A mismatch may just be propagation lag; one status re-read
+            # settles it before declaring failure.
+            retry = self._status_reread(provider, runtime_device)
+            if retry is None:
+                return verification, observed
+            self._verification_sleeper(0.5)
+            retry = self._status_reread(provider, runtime_device)
+            if retry is None:
+                return verification, observed
+            return _compare_state(expected, retry, "status_reread", attempts=2), retry
+        observed = self._status_reread(provider, runtime_device)
+        if observed is None:
+            return ({"status": "unverified", "method": "device_state_reread",
+                     "detail": "the provider does not report device state back",
+                     "expected": expected, "observed": None, "attempts": 1}, None)
+        verification = _compare_state(expected, observed, "status_reread")
+        if verification["status"] == "failed":
+            self._verification_sleeper(0.5)
+            retry = self._status_reread(provider, runtime_device)
+            if retry is not None:
+                return _compare_state(expected, retry, "status_reread", attempts=2), retry
+        return verification, observed
+
+    def _status_reread(self, provider, runtime_device) -> dict[str, Any] | None:
+        """Fresh state via get_status, or None when the provider has no
+        real status read (the base class only echoes availability)."""
+        if type(provider).get_status is SmartHomeProvider.get_status:
+            return None
+        try:
+            status = provider.get_status(runtime_device) or {}
+        except Exception:
+            return None
+        if not isinstance(status, dict):
+            return None
+        observed = _observed_state(status)
+        return observed or None
 
     def rename_device(self, device_id: str, new_name: str) -> None:
         device = self._storage.get_device(device_id)
@@ -157,7 +334,9 @@ class SmartHomeService:
             self._storage.log_activity(device["name"], f"Restart failed: {exc}")
             return False
         self._storage.log_activity(
-            device["name"], str(result.get("detail") or "Restart command sent.")
+            device["name"],
+            str(result.get("detail") or "Restart command sent.")
+            + " (unverified: a restart cannot be confirmed until the device returns)",
         )
         return True
 
@@ -209,25 +388,39 @@ class SmartHomeService:
             raise ValueError("I couldn't find a matching smart home device.")
 
         results: list[str] = []
+        verifications: list[dict[str, Any]] = []
         for device in targets:
             device_id = str(device["id"])
             # handle sequence mode: power cycling
             if sequence_mode == "power_cycle":
                 failures = 0
+                cycle_verifications: list[dict[str, Any]] = []
                 for i in range(repeat_count):
                     try:
                         # off
-                        self.execute_device_action(device_id, "power", {"is_on": False})
+                        off = self.execute_device_action(device_id, "power", {"is_on": False})
+                        cycle_verifications.append(off.get("verification") or {})
                         time.sleep(0.3)
                         # on
-                        self.execute_device_action(device_id, "power", {"is_on": True})
+                        on = self.execute_device_action(device_id, "power", {"is_on": True})
+                        cycle_verifications.append(on.get("verification") or {})
                         time.sleep(0.3)
                     except Exception:
                         failures += 1
-                if failures:
+                verifications.extend(cycle_verifications)
+                cycle_status = _worst_verification(cycle_verifications)["status"] \
+                    if cycle_verifications else "failed"
+                if failures or cycle_status == "failed":
                     results.append(
                         f"Power-cycling {device.get('name')} failed "
                         f"{failures} of {repeat_count} time(s)"
+                        + ("; device state did not follow the cycle"
+                           if cycle_status == "failed" and not failures else "")
+                    )
+                elif cycle_status == "unverified":
+                    results.append(
+                        f"Power-cycle commands sent to {device.get('name')} "
+                        f"{repeat_count} time(s), but the device state is unconfirmed"
                     )
                 else:
                     results.append(f"Power-cycled {device.get('name')} {repeat_count} time(s)")
@@ -236,17 +429,24 @@ class SmartHomeService:
             # normal / repeated toggle if requested
             if repeat_count > 1 and action in ("power", "toggle"):
                 for i in range(repeat_count):
-                    payload = self._payload_for_device_action(text, device, action)
+                    # Re-read the device each round: toggling from the stale
+                    # snapshot would send the same state every time.
+                    current = self._storage.get_device(device_id) or device
+                    payload = self._payload_for_device_action(text, current, action)
                     if action == "toggle":
-                        payload = {"is_on": not bool(device.get("is_on"))}
+                        payload = {"is_on": not bool(current.get("is_on"))}
                         action_name = "power"
                     else:
                         action_name = action
                     try:
                         response = self.execute_device_action(device_id, action_name, payload)
                         results.append(str(response.get("detail") or "Device updated."))
+                        verifications.append(response.get("verification") or {})
                     except Exception:
                         results.append("Device action failed")
+                        verifications.append({"status": "failed",
+                                              "method": "device_state_reread",
+                                              "detail": "device action raised"})
                     time.sleep(0.2)
                 continue
 
@@ -258,6 +458,7 @@ class SmartHomeService:
                 action_name = action
             response = self.execute_device_action(device_id, action_name, payload)
             results.append(str(response.get("detail") or "Device updated."))
+            verifications.append(response.get("verification") or {})
 
         detail = " ".join(results)
         return {
@@ -265,6 +466,8 @@ class SmartHomeService:
             "targets": [str(device.get("name", "")) for device in targets],
             "detail": detail,
             "count": len(targets),
+            "verification": _worst_verification(verifications),
+            "verifications": verifications,
         }
 
     def _normalize(self, text: str) -> str:

@@ -234,8 +234,10 @@ class AtombergProvider(SmartHomeProvider):
             command = {"led": enabled}
             detail = f"{device['name']} LED {'enabled' if enabled else 'disabled'}."
 
-        if command:
-            client.send_command(device_id, command)
+        if command and not client.send_command(device_id, command):
+            # The cloud rejected the command; claiming the detail text
+            # anyway would be a fake success.
+            raise ValueError(f"Atomberg rejected the {action} command for {device['name']}.")
 
         refreshed = self._refresh_atomberg_state(client, device_id)
         is_on = bool(refreshed.get("is_on", device.get("is_on")))
@@ -243,7 +245,22 @@ class AtombergProvider(SmartHomeProvider):
         traits.update(refreshed)
         if "power" in refreshed:
             traits["power"] = refreshed["power"]
-        return {"is_on": is_on, "traits": traits, "detail": detail}
+        return {"is_on": is_on, "traits": traits,
+                "state_reread": bool(refreshed), "detail": detail}
+
+    def get_status(self, device: dict[str, Any]) -> dict[str, Any]:
+        creds = dict(device.get("provider_credentials") or {})
+        if not creds.get("api_key") or not creds.get("refresh_token"):
+            raise ValueError("Atomberg credentials are missing.")
+        client = AtombergCloudClient(creds["api_key"], creds["refresh_token"])
+        device_id = str(device.get("external_id") or device.get("traits", {}).get("device_id") or "")
+        refreshed = self._refresh_atomberg_state(client, device_id)
+        if not refreshed:
+            return {"online": False,
+                    "detail": f"{device.get('name', 'Atomberg device')} did not report state."}
+        return {"online": True, "is_on": bool(refreshed.get("is_on")),
+                "traits": refreshed,
+                "detail": f"{device.get('name', 'Atomberg device')} state re-read."}
 
     def _refresh_atomberg_state(self, client: AtombergCloudClient, device_id: str) -> dict[str, Any]:
         states = client.device_state()
@@ -348,14 +365,27 @@ class KasaProvider(SmartHomeProvider):
             await kasa_device.reboot()
             detail = f"{device['name']} rebooting."
 
+        # Only a successful update() makes the record below an observation;
+        # without it the cached pre-command state would masquerade as proof.
+        state_reread = True
         try:
             await kasa_device.update()
         except Exception:
-            pass
+            state_reread = False
         refreshed = self._to_record(kasa_device, device.get("provider_credentials") or {})
         traits = dict(device.get("traits") or {})
         traits.update(refreshed.get("traits", {}))
-        return {"is_on": refreshed.get("is_on", bool(device.get("is_on"))), "traits": traits, "detail": detail}
+        return {"is_on": refreshed.get("is_on", bool(device.get("is_on"))),
+                "traits": traits, "state_reread": state_reread, "detail": detail}
+
+    def get_status(self, device: dict[str, Any]) -> dict[str, Any]:
+        return asyncio.run(self._get_status_async(device))
+
+    async def _get_status_async(self, device: dict[str, Any]) -> dict[str, Any]:
+        kasa_device = await self._connect_device(device)  # connects + update()
+        record = self._to_record(kasa_device, device.get("provider_credentials") or {})
+        return {"online": True, "is_on": record["is_on"], "traits": record["traits"],
+                "detail": f"{device.get('name', 'Kasa device')} state re-read."}
 
     def _to_record(self, kasa_device: Any, credentials: dict[str, Any]) -> dict[str, Any]:
         alias = _clean_text(getattr(kasa_device, "alias", None)) or _clean_text(getattr(kasa_device, "model", None), "Kasa Device")

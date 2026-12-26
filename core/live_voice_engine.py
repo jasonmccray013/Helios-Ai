@@ -26,6 +26,8 @@ from typing import Any, Callable, Coroutine, Dict, List, Optional, Set
 
 import numpy as np
 
+from core.barge_in import BargeInController, BargeInSettings
+
 # Audio Constants
 SEND_SAMPLE_RATE = 16000     # 16 kHz Mono input for Gemini Live / Whisper
 RECEIVE_SAMPLE_RATE = 24000  # 24 kHz Mono output from Gemini Live
@@ -154,6 +156,13 @@ class LiveVoiceEngine:
         self._spk_stream = None
         self._spk_active = False
 
+        # Barge-in policy (toggle/sensitivity, interrupted-response record).
+        # Shared with main.py's PC-mic path via core/barge_in.py.
+        self.barge_in = BargeInController(self._load_barge_in_settings())
+        self._barge_settings_checked = 0.0
+        self._ai_transcript_text = ""
+        self._discard_until_turn_complete = False
+
         # Metrics
         self.last_speech_start_time = 0.0
         self.last_speech_stop_time = 0.0
@@ -230,18 +239,57 @@ class LiveVoiceEngine:
                     dead.add(ws)
             self._ws_listeners.difference_update(dead)
 
+    # ── Barge-in settings ────────────────────────────────────────────────────
+    @staticmethod
+    def _load_barge_in_settings() -> BargeInSettings:
+        try:
+            from memory import config_manager
+            return BargeInSettings.from_mapping(config_manager.load_settings())
+        except Exception:
+            return BargeInSettings()
+
+    def refresh_barge_in_settings(self, force: bool = False):
+        """Pick up toggle/sensitivity changes from app_settings.json
+        (throttled; called from the audio path)."""
+        now = time.monotonic()
+        if not force and now - self._barge_settings_checked < 2.0:
+            return
+        self._barge_settings_checked = now
+        settings = self._load_barge_in_settings()
+        if settings != self.barge_in.settings:
+            self.barge_in.update_settings(settings)
+
     # ── Immediate Interruption / Barge-In ─────────────────────────────────────
-    def trigger_interruption(self, source: str = "local"):
+    def trigger_interruption(self, source: str = "local", force: bool = False):
         """
-        Sub-30ms Instant Interruption:
-        - Drops all queued output audio immediately.
-        - Notifies all audio output sinks (hardware speaker & WebSockets) to stop playing.
-        - Switches state to LISTENING immediately.
+        Stop playback promptly and switch to LISTENING:
+        - Records what was interrupted (transcript so far, disposition).
+        - Drops all queued output audio; the generation bump makes the
+          playback/receive loops drop residual chunks of the old turn
+          instead of resurrecting SPEAKING.
+        - Notifies all audio output sinks (hardware speaker & WebSockets).
+        Voice-triggered calls respect the barge_in_enabled setting;
+        explicit/manual interrupts pass force=True. Returns the interrupted
+        record, or None if there was nothing to interrupt.
         """
+        self.refresh_barge_in_settings()
         with self._state_lock:
-            if self.state not in ("SPEAKING", "THINKING"):
-                return
-            logger.info(f"[LiveVoice] ⚡ BARGE-IN TRIGGERED from {source}!")
+            speaking = self.state in ("SPEAKING", "THINKING")
+        if not speaking:
+            return None
+        if self.barge_in.current_response is None:
+            # THINKING (no audio yet) or state set externally: give the
+            # controller a record so the interruption is still recorded.
+            self.barge_in.begin_response(text=self._ai_transcript_text,
+                                         source="gemini_live")
+        record = self.barge_in.interrupt(source=source, force=force)
+        if record is None:
+            return None  # voice barge-in disabled in settings
+        logger.info(f"[LiveVoice] ⚡ BARGE-IN TRIGGERED from {source}! "
+                    f"interrupted={record.as_dict()}")
+        self._ai_transcript_text = ""
+        self._discard_until_turn_complete = True
+        with self._state_lock:
             self.state = "INTERRUPTED"
 
         # 1. Drain pending audio output queue
@@ -252,12 +300,14 @@ class LiveVoiceEngine:
                 drain_count += 1
             except Exception:
                 break
+        self.barge_in.note_discarded(record, drain_count)
 
-        # 2. Notify all web clients to abort current audio playback buffer immediately
+        # 2. Notify all web clients to abort current audio playback buffer
         self.broadcast_control_json({
             "type": "interrupt",
             "source": source,
             "timestamp": time.time(),
+            "interrupted": record.as_dict(),
         })
 
         # 3. Fire local interruption callback
@@ -267,8 +317,9 @@ class LiveVoiceEngine:
             except Exception as e:
                 logger.error(f"Error in on_interrupted callback: {e}")
 
-        # 4. Immediate state switch back to LISTENING
+        # 4. Immediate state switch back to LISTENING (orb glow follows)
         self.set_state("LISTENING")
+        return record
 
     # ── Audio Ingestion & VAD ────────────────────────────────────────────────
     def feed_pcm_audio(self, pcm_bytes: bytes, source: str = "mic"):
@@ -293,11 +344,19 @@ class LiveVoiceEngine:
             except Exception:
                 pass
 
-        # BARGE-IN: If AI is speaking or thinking and user starts speaking, interrupt instantly!
-        # Do not auto-interrupt on raw PC mic because desktop speaker audio bleeds into the mic without AEC
+        # BARGE-IN: user speech while speaking/thinking interrupts.
+        # Do not auto-interrupt on raw PC mic: desktop speaker audio bleeds
+        # into it without AEC, so main.py gates that path through EchoGuard
+        # + BargeInController and calls trigger_interruption(force=True)
+        # only on a positive decision. Browser/mobile sources rely on the
+        # client's own AEC; the energy floor + settings toggle still apply.
         if is_voice and self.state in ("SPEAKING", "THINKING"):
             if source != "pc_mic":
-                self.trigger_interruption(source=source)
+                self.refresh_barge_in_settings()
+                settings = self.barge_in.settings
+                rms = energy * 1500.0  # undo VAD normalisation (rms/1500)
+                if settings.enabled and rms >= settings.min_mic_rms:
+                    self.trigger_interruption(source=source)
 
         if event == "speech_start":
             self.last_speech_start_time = time.time()
@@ -313,6 +372,7 @@ class LiveVoiceEngine:
             self.last_speech_stop_time = time.time()
             # If user stopped speaking and we are in LISTENING, transition to THINKING
             if self.state == "LISTENING":
+                self._discard_until_turn_complete = False
                 self.set_state("THINKING")
             self.broadcast_control_json({
                 "type": "vad",
@@ -372,6 +432,7 @@ class LiveVoiceEngine:
         if not self.session:
             return
         from google.genai import types
+        self._discard_until_turn_complete = False
         self.set_state("THINKING")
         content = types.Content(role="user", parts=[types.Part.from_text(text=text)])
         await self.session.send_client_content(turns=[content], turn_complete=True)
@@ -423,9 +484,13 @@ class LiveVoiceEngine:
                     if not self._running:
                         break
 
-                    # 1. Incoming Audio Stream
-                    if response.data:
-                        # If we were thinking or listening, switch to SPEAKING the instant the first chunk arrives
+                    # 1. Incoming Audio Stream. Residual chunks of an
+                    # interrupted turn are dropped until turn_complete
+                    # (cleared there, and on the next user turn — see
+                    # feed_pcm_audio speech_stop / send_text_turn) instead
+                    # of resurrecting SPEAKING after a barge-in.
+                    if response.data and not self._discard_until_turn_complete:
+                        # Switch to SPEAKING the instant the first chunk arrives
                         if self.state != "SPEAKING":
                             self.set_state("SPEAKING")
                             now = time.time()
@@ -436,6 +501,8 @@ class LiveVoiceEngine:
                                     "latency_ms": self.turn_latency_ms,
                                 })
 
+                        self.barge_in.begin_response(
+                            text=self._ai_transcript_text, source="gemini_live")
                         # Dispatch audio chunk to local speaker queue and WebSockets
                         self.out_audio_queue.put_nowait(response.data)
                         self.broadcast_audio_chunk(response.data)
@@ -463,6 +530,8 @@ class LiveVoiceEngine:
                         if sc.output_transcription and sc.output_transcription.text:
                             txt = sc.output_transcription.text
                             out_transcript_buf.append(txt)
+                            self._ai_transcript_text = "".join(out_transcript_buf)
+                            self.barge_in.note_transcript(self._ai_transcript_text)
                             if self.on_ai_transcript:
                                 self.on_ai_transcript(txt, False)
                             self.broadcast_control_json({
@@ -509,6 +578,9 @@ class LiveVoiceEngine:
 
                             in_transcript_buf.clear()
                             out_transcript_buf.clear()
+                            self._ai_transcript_text = ""
+                            self._discard_until_turn_complete = False
+                            self.barge_in.end_response()
 
                             # If no more audio chunks queued, transition back to LISTENING
                             if self.out_audio_queue.empty() and self.state == "SPEAKING":
@@ -547,7 +619,15 @@ class LiveVoiceEngine:
                 try:
                     # Wait up to 350ms for the next chunk
                     chunk = await asyncio.wait_for(self.out_audio_queue.get(), timeout=0.35)
-                    await asyncio.to_thread(self._spk_stream.write, chunk)
+                    generation = self.barge_in.generation
+                    # ~50 ms slices so a barge-in stops audible playback
+                    # within a slice instead of after the whole chunk.
+                    slice_bytes = RECEIVE_SAMPLE_RATE // 20 * 2
+                    for off in range(0, len(chunk), slice_bytes):
+                        if not self.barge_in.is_current(generation):
+                            break
+                        await asyncio.to_thread(
+                            self._spk_stream.write, chunk[off:off + slice_bytes])
                 except asyncio.TimeoutError:
                     if self.state == "SPEAKING" and self.out_audio_queue.empty():
                         self.set_state("LISTENING")

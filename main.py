@@ -21,6 +21,7 @@ except Exception:
 from core import undo as undo_stack
 from core import audio_devices
 from core.echo import EchoGuard
+from core.barge_in import BargeInController, BargeInSettings
 from core.hotkey import PushToTalk
 from memory import config_manager
 from memory.memory_manager import search_memory
@@ -40,6 +41,17 @@ import sys
 import time
 import traceback
 from core.execution_trace import is_failure_result
+from core.verification import (
+    FAILED as VERIFICATION_FAILED,
+    NOT_APPLICABLE as VERIFICATION_NA,
+    UNVERIFIED as VERIFICATION_UNVERIFIED,
+    VERIFIED as VERIFICATION_VERIFIED,
+    annotate_result,
+    capture_pre_state,
+    set_pending_verification,
+    unverified as _unverified_result,
+    verify_tool_result,
+)
 import os
 import pyperclip
 from pathlib import Path
@@ -269,6 +281,16 @@ def _load_system_prompt() -> str:
                 identity_str += f"{learned_directives}\n\n"
         except Exception as e_rules:
             print(f"[LearnedRules] Error injecting rules into prompt: {e_rules}")
+
+        # Voice persona preset (Settings > Voice), e.g. Assertive & Loyal.
+        # Applies to wording/tone; the voice itself is the TTS provider's.
+        try:
+            from core.elevenlabs_tts import load_tts_settings, persona_prompt_for
+            persona = persona_prompt_for(load_tts_settings())
+            if persona:
+                identity_str += f"{persona}\n\n"
+        except Exception:
+            pass
 
         return identity_str + base_prompt
     except Exception as e:
@@ -2425,7 +2447,17 @@ class HeliosAiLive:
         self.ui.on_text_command = self._on_text_command
         self.ui.on_attention_action = self._on_attention_action
         self.ui.on_remote_clicked = self._make_remote_key
-        self._echo = EchoGuard()
+        # Barge-in: policy/state machine in core/barge_in.py, echo/self-
+        # trigger guard in core/echo.py. Settings: barge_in_enabled /
+        # barge_in_sensitivity in app_settings.json (Audio settings page).
+        try:
+            _barge_settings = BargeInSettings.from_mapping(config_manager.load_settings())
+        except Exception:
+            _barge_settings = BargeInSettings()
+        self._barge_in = BargeInController(_barge_settings)
+        self._echo = EchoGuard(sensitivity=_barge_settings.sensitivity)
+        self._barge_settings_checked = 0.0
+        self._pending_spoken_text = ""
         self._resume_handle = None
         self._ptt = None
         self._ptt_held = False
@@ -2804,6 +2836,17 @@ class HeliosAiLive:
 
             if intent_res.intent == "media_control":
                 def _run_media_control():
+                    from core.verification import (
+                        FAILED as _V_FAILED,
+                        VERIFIED as _V_VERIFIED,
+                        capture_pre_state,
+                        verify_tool_result,
+                    )
+                    # Volume actions can be re-read; play/pause/next are
+                    # media-key presses with no readable player state.
+                    verify_args = {"action": intent_res.action,
+                                   **dict(intent_res.parameters or {})}
+                    pre = capture_pre_state("computer_settings", verify_args)
                     try:
                         from actions.media_keys import execute
                         result = execute(intent_res.action, intent_res.parameters)
@@ -2811,7 +2854,19 @@ class HeliosAiLive:
                         result = {"status": "error", "message": str(exc)}
                     if result["status"] != "success":
                         self.speak(f"Media control failed: {result['message']}")
-                    elif intent_res.voice_ack:
+                        return
+                    verdict = verify_tool_result(
+                        "computer_settings", verify_args,
+                        "Media key sent.", pre=pre)
+                    try:
+                        self.ui.write_log(
+                            f"Verification [media_control]: {verdict.status} — "
+                            f"{verdict.detail}")
+                    except Exception:
+                        pass
+                    if verdict.status == _V_FAILED:
+                        self.speak(f"That didn't take effect, sir. {verdict.detail}")
+                    elif intent_res.voice_ack and verdict.status == _V_VERIFIED:
                         self.speak(intent_res.voice_ack)
                 threading.Thread(target=_run_media_control, daemon=True).start()
                 return
@@ -2828,8 +2883,30 @@ class HeliosAiLive:
                 app_name = intent_res.parameters.get("app_name", "")
                 if app_name:
                     def _run_open_local():
-                        open_app({"app_name": app_name}, player=self.ui)
-                        self.speak(intent_res.voice_ack or f"Opening {app_name}, sir.")
+                        from core.verification import (
+                            FAILED as _V_FAILED,
+                            VERIFIED as _V_VERIFIED,
+                            capture_pre_state,
+                            verify_tool_result,
+                        )
+                        pre = capture_pre_state("open_app", {"app_name": app_name})
+                        result = open_app({"app_name": app_name}, player=self.ui)
+                        verdict = verify_tool_result(
+                            "open_app", {"app_name": app_name}, result, pre=pre)
+                        try:
+                            self.ui.write_log(
+                                f"Verification [open_app]: {verdict.status} — "
+                                f"{verdict.detail}")
+                        except Exception:
+                            pass
+                        if verdict.status == _V_VERIFIED:
+                            self.speak(intent_res.voice_ack or f"Opening {app_name}, sir.")
+                        elif verdict.status == _V_FAILED:
+                            self.speak(f"I couldn't confirm {app_name} opened, sir. "
+                                       f"{verdict.detail}")
+                        else:
+                            self.speak(f"I sent the launch for {app_name}, sir, "
+                                       "but couldn't verify it opened.")
                     threading.Thread(target=_run_open_local, daemon=True).start()
                     return
 
@@ -3891,13 +3968,6 @@ class HeliosAiLive:
         is_heal_cmd = any(p in lower_cmd for p in ("fix that bug", "fix the bug", "heal yourself", "auto heal", "patch yourself", "fix error", "fix this error"))
         is_rollback_cmd = any(p in lower_cmd for p in ("undo last patch", "rollback patch", "revert patch", "undo patch"))
         is_patch_history = any(p in lower_cmd for p in ("patch history", "patch log", "show patches", "auto heal status"))
-        is_learn_rule = (
-            lower_cmd.startswith("remember to ") or 
-            lower_cmd.startswith("remember that ") or 
-            (lower_cmd.startswith("always ") and len(lower_cmd.split()) > 2 and not lower_cmd.startswith("always open")) or
-            (lower_cmd.startswith("never ") and len(lower_cmd.split()) > 2) or
-            "new rule:" in lower_cmd
-        )
 
         if is_trigger_bug:
             def _run_test_bug():
@@ -3952,26 +4022,39 @@ class HeliosAiLive:
             threading.Thread(target=_run_history, daemon=True).start()
             return
 
-        # Continuous Self-Improvement: Conversational Correction Learner
+        # Correction learning: detect/store corrections, list them, or
+        # forget one ("show my corrections", "forget correction 2").
+        # handle_correction_command only reports a store after the write is
+        # verified on disk, so the spoken confirmation below is never fake.
         from core.learned_rules import LearnedRulesEngine
-        detected_rule = LearnedRulesEngine.detect_and_learn_conversational_rule(text)
-        if detected_rule or is_learn_rule:
-            rule_text = (detected_rule.get("rule") if detected_rule else None) or lower_cmd.replace("remember that ", "").replace("remember to ", "").replace("new rule: ", "").strip()
-            def _run_learn():
-                res = LearnedRulesEngine.add_rule(rule_text, origin="conversational_dialogue")
-                msg = res.get("message", f"Understood. I have adapted my behavioral directive: {rule_text}")
-                self.speak(f"Understood, sir. I have adapted my behavioral directive: {rule_text}")
-                self.ui.write_log(f"🧠 [Continuous Learning] Rule recorded: {rule_text}")
-                if hasattr(self.ui, "show_hud_deliverable"):
+        correction = LearnedRulesEngine.handle_correction_command(text)
+        if correction:
+            msg = correction.get("message", "")
+            def _run_correction():
+                self.speak(msg)
+                self.ui.write_log(f"🧠 [Corrections] {msg}")
+                if correction.get("success") and correction.get("action") == "store" \
+                        and hasattr(self.ui, "show_hud_deliverable"):
+                    rule_text = (correction.get("rule") or {}).get("rule", "")
                     self.ui.show_hud_deliverable(
-                        title="Behavioral Directive Learned",
+                        title="Correction Learned",
                         summary=rule_text,
-                        bullets=[f"Rule: {rule_text}", "Origin: Continuous Dialogue", "Status: Active in LLM context"],
+                        bullets=[f"Rule: {rule_text}",
+                                 "Origin: User correction",
+                                 "Status: Active in LLM context"],
                         kind="rule"
                     )
                 if hasattr(self.ui, "finish_task_workspace"):
-                    self.ui.finish_task_workspace(msg, "Rule learned.", 100)
-            threading.Thread(target=_run_learn, daemon=True).start()
+                    status = {
+                        ("store", True): "Correction stored.",
+                        ("store", False): "Correction not stored.",
+                        ("delete", True): "Correction forgotten.",
+                        ("delete", False): "Correction not forgotten.",
+                        ("list", True): "Corrections listed.",
+                    }.get((correction.get("action"), bool(correction.get("success"))),
+                          "Corrections updated.")
+                    self.ui.finish_task_workspace(msg, status, 100)
+            threading.Thread(target=_run_correction, daemon=True).start()
             return
 
         # Local PC Volume Control (Speakers)
@@ -4159,6 +4242,7 @@ class HeliosAiLive:
             if not result or not result.get("success", True):
                 return False
             detail = str(result.get("detail") or "Smart-home command completed.")
+            v_status = str((result.get("verification") or {}).get("status") or "unverified")
             title = f"Smart Home: {result.get('action', 'control')}"
             plan = [
                 "Identify the target device or room",
@@ -4170,7 +4254,9 @@ class HeliosAiLive:
                 title=title,
                 command=text,
                 plan=plan,
-                status="Executing smart-home command",
+                status={"verified": "Smart-home command verified",
+                        "failed": "Smart-home command failed verification"}.get(
+                            v_status, "Smart-home command sent — unverified"),
                 output=detail,
                 percent=100,
                 source=source,
@@ -5215,6 +5301,20 @@ class HeliosAiLive:
             if not self.ui.muted:
                 self.ui.set_state("LISTENING")
 
+    def _refresh_barge_in_settings(self):
+        """Pick up toggle/sensitivity changes (throttled; mic callback)."""
+        now = time.monotonic()
+        if now - getattr(self, "_barge_settings_checked", 0.0) < 2.0:
+            return
+        self._barge_settings_checked = now
+        try:
+            settings = BargeInSettings.from_mapping(config_manager.load_settings())
+        except Exception:
+            return
+        if settings != self._barge_in.settings:
+            self._barge_in.update_settings(settings)
+            self._echo.set_sensitivity(settings.sensitivity)
+
     def set_speaking(self, value: bool):
         with self._speaking_lock:
             if self._is_speaking == value:
@@ -5226,19 +5326,55 @@ class HeliosAiLive:
             else:
                 self._last_spoke_time = now
         if value:
+            # Known text (speak()) is resumable/queueable if interrupted;
+            # a live model turn's transcript is filled in as it streams.
+            self._barge_in.begin_response(
+                text=self._pending_spoken_text,
+                source="speak" if self._pending_spoken_text else "gemini_live",
+                resumable=bool(self._pending_spoken_text),
+            )
+            self._pending_spoken_text = ""
             self.ui.set_state("SPEAKING")
-        elif not self.ui.muted:
-            self.ui.set_state("LISTENING")
+        else:
+            self._barge_in.end_response()
+            self._echo.reset()
+            if not self.ui.muted:
+                self.ui.set_state("LISTENING")
 
-    def trigger_barge_in(self):
-        """Immediately interrupts AI speech playback and switches state to LISTENING."""
+    def trigger_barge_in(self, source: str = "pc_mic", force: bool = False, record=None):
+        """Interrupt AI speech playback now and switch to LISTENING.
+
+        Voice path: _listen_audio only calls this on a positive
+        BargeInController decision (echo guard + energy floor + grace).
+        Records what was interrupted instead of silently dropping it;
+        resumable announcements are queued on the controller, live model
+        turns are cancelled (residual server audio discarded until
+        turn_complete). Returns the interrupted record or None.
+        """
+        if record is None and not force and not self._barge_in.settings.enabled:
+            return None  # voice barge-in disabled; leave playback untouched
         with self._speaking_lock:
             if not self._is_speaking and not getattr(self, "_server_turn_active", False):
-                return
+                return None
             self._is_speaking = False
             self._server_turn_active = False
             self._discard_server_audio = True
             self._last_spoke_time = time.monotonic()
+
+        if record is None:
+            if self._barge_in.current_response is None:
+                self._barge_in.begin_response(source="gemini_live")
+            record = self._barge_in.interrupt(source=source, force=force)
+            if record is None:
+                return None  # voice barge-in disabled in settings
+        self._echo.reset()
+        try:
+            self.ui.write_log(
+                f"SYS: Barge-in ({source}) interrupted "
+                f"[{record.disposition}]: {record.text[:160] or '(no transcript yet)'}"
+            )
+        except Exception:
+            pass
 
         try:
             from actions.attention_monitor import stop_native_speech
@@ -5247,18 +5383,28 @@ class HeliosAiLive:
             pass
 
         try:
+            from core.elevenlabs_tts import stop_elevenlabs_speech
+            stop_elevenlabs_speech()
+        except Exception:
+            pass
+
+        discarded = 0
+        try:
             if self.audio_in_queue:
                 while not self.audio_in_queue.empty():
                     try:
                         self.audio_in_queue.get_nowait()
+                        discarded += 1
                     except Exception:
                         break
         except Exception:
             pass
+        self._barge_in.note_discarded(record, discarded)
 
         try:
             from core.live_voice_engine import LiveVoiceEngine
-            LiveVoiceEngine.get_instance().trigger_interruption(source="pc_barge_in")
+            LiveVoiceEngine.get_instance().trigger_interruption(
+                source="pc_barge_in", force=True)
         except Exception:
             pass
 
@@ -5270,17 +5416,88 @@ class HeliosAiLive:
 
         if hasattr(self, "ui") and self.ui and not self.ui.muted:
             self.ui.set_state("LISTENING")
+        return record
 
     def speak(self, text: str, proactive: bool = True):
         text = (text or "").strip()
         if not text:
             return
+        self._pending_spoken_text = text
 
         if hasattr(self.ui, "set_live_subtitles"):
             self.ui.set_live_subtitles("HELIOS-AI", text, interim=False)
 
         if getattr(self, "_in_live_tool", False):
             # Gemini Live duplex tool execution will vocalize completion via send_tool_response
+            return
+
+        # ElevenLabs provider (Settings > Voice): streamed TTS instead of
+        # Gemini Charon / system voice. Failures are announced in the log
+        # and fall back explicitly - never silently. Barge-in stops it via
+        # stop_elevenlabs_speech() in trigger_barge_in.
+        try:
+            from core.elevenlabs_tts import load_tts_settings
+            tts_settings = load_tts_settings()
+        except Exception:
+            tts_settings = None
+        if tts_settings is not None and tts_settings.provider == "elevenlabs":
+            def _elevenlabs_thread():
+                try:
+                    self.set_speaking(True)
+                    from core.elevenlabs_tts import speak_with_fallback
+                    from actions.attention_monitor import _speak_edge_native
+
+                    def _notice(msg):
+                        print(f"[Helios-Ai Speak] {msg}")
+                        try:
+                            self.ui.write_log(f"SYS: {msg}")
+                        except Exception:
+                            pass
+
+                    def _note_el_output(chunk):
+                        # Feed EchoGuard the EL PCM (24 kHz, normalised
+                        # level, as in _play_audio) so barge-in can tell
+                        # our own ElevenLabs voice from the user's.
+                        import numpy as np
+                        pcm = np.frombuffer(chunk[:len(chunk) // 2 * 2],
+                                            dtype=np.int16)
+                        if pcm.size:
+                            lvl = float(np.sqrt(np.mean(
+                                np.square(pcm, dtype=np.float32))))
+                            self._echo.note_output(
+                                pcm, RECEIVE_SAMPLE_RATE, lvl / 32767.0)
+
+                    speak_with_fallback(
+                        text, tts_settings,
+                        fallback_fn=_speak_edge_native,
+                        notice_fn=_notice,
+                        fallback_name="system voice",
+                        on_output=_note_el_output,
+                    )
+                except Exception as exc:
+                    print(f"[Helios-Ai Speak] ElevenLabs speech failed: {exc}")
+                    try:
+                        self.ui.write_log(f"SYS: ElevenLabs voice failed: {exc}")
+                    except Exception:
+                        pass
+                finally:
+                    self.set_speaking(False)
+            threading.Thread(target=_elevenlabs_thread, daemon=True,
+                             name="helios-ai-elevenlabs-speak").start()
+            return
+        if tts_settings is not None and tts_settings.provider == "system":
+            # Explicit system-voice choice: do not route via Gemini Charon.
+            def _system_thread():
+                try:
+                    self.set_speaking(True)
+                    from actions.attention_monitor import _speak_edge_native
+                    _speak_edge_native(text)
+                except Exception as exc:
+                    print(f"[Helios-Ai Speak] System speech failed: {exc}")
+                finally:
+                    self.set_speaking(False)
+            threading.Thread(target=_system_thread, daemon=True,
+                             name="helios-ai-system-speak").start()
             return
 
         if self.session and self._loop:
@@ -5506,6 +5723,14 @@ class HeliosAiLive:
         )
 
     async def _execute_tool(self, fc) -> types.FunctionResponse:
+        """Dispatch wrapper: run the tool, then verify it actually worked.
+
+        The verdict (verified / unverified / failed / not_applicable, see
+        core.verification) is attached to the result the model vocalises,
+        the execution-trace event, the task workspace and the subtitles.
+        Unverified is a distinct outcome, not a failure — and never spoken
+        as success.
+        """
         name = fc.name
         trace_id = f"{name}:{time.monotonic_ns()}"
         started = time.perf_counter()
@@ -5517,6 +5742,22 @@ class HeliosAiLive:
             "started_at": started,
             "parameters": parameters,
         }
+        hooks = {
+            "local_brain": local_brain,
+            "smart_home": getattr(self, "_smart_home", None),
+        }
+        loop = asyncio.get_running_loop()
+        # Clear in this task's context; capture/verify run in executor
+        # threads with a copied context and cannot clear it for us.
+        set_pending_verification(None)
+        try:
+            pre_state = await asyncio.wait_for(
+                loop.run_in_executor(
+                    None, lambda: capture_pre_state(name, parameters, hooks)),
+                timeout=10,
+            )
+        except Exception:
+            pre_state = None
         try:
             self.ui.emit_execution_trace(trace)
         except Exception:
@@ -5524,34 +5765,96 @@ class HeliosAiLive:
 
         try:
             response = await self._execute_tool_impl(fc)
-            payload = getattr(response, "response", {}) or {}
+            payload = dict(getattr(response, "response", {}) or {})
             status = payload.pop("_helios_execution_status", None)
             result = payload.get("result")
-            if status is None:
-                status = "FAILED" if is_failure_result(result) else "COMPLETED"
             error = payload.get("error")
-            if status == "FAILED" and error is None:
-                error = result
         except Exception as exc:
             status = "FAILED"
-            result = {"error": str(exc)}
+            result = f"Tool '{name}' failed: {exc}"
             error = str(exc)
-            response = types.FunctionResponse(
-                name=name,
-                id=fc.id,
-                response={"result": f"Tool '{name}' failed: {exc}"},
+            payload = {"result": result}
+            set_pending_verification(None)
+
+        try:
+            verification = await asyncio.wait_for(
+                loop.run_in_executor(
+                    None,
+                    lambda: verify_tool_result(
+                        name, parameters, result, pre=pre_state, hooks=hooks),
+                ),
+                timeout=20,
             )
+        except asyncio.TimeoutError:
+            verification = _unverified_result(
+                "verifier_timeout",
+                "the verification check did not finish in time",
+            )
+        except Exception as exc:
+            verification = _unverified_result(
+                "verifier_error", f"verification check failed to run: {exc}")
+        set_pending_verification(None)
+        self._in_live_tool = False
+
+        if verification.status == VERIFICATION_FAILED:
+            status = "FAILED"
+            if error is None:
+                error = verification.detail
+        elif status is None:
+            status = "FAILED" if is_failure_result(result) else "COMPLETED"
+        if status == "FAILED" and error is None:
+            error = result
+
+        annotated = annotate_result(result, verification)
+        payload["result"] = annotated
+        payload["verification"] = verification.to_dict()
+        response = types.FunctionResponse(name=name, id=fc.id, response=payload)
 
         trace.update({
             "status": status,
+            "verification": verification.to_dict(),
             "ended_at": time.perf_counter(),
-            "result": result,
+            "result": annotated,
             "error": error if status == "FAILED" else None,
         })
         try:
             self.ui.emit_execution_trace(trace)
         except Exception:
             pass
+
+        # Honest final summary on the surfaces the user actually sees.
+        # save_memory keeps its own quiet workspace finish.
+        if name != "save_memory":
+            label = {
+                VERIFICATION_VERIFIED: "Task completed (verified).",
+                VERIFICATION_UNVERIFIED: "Task ran — unverified.",
+                VERIFICATION_FAILED: "Task failed.",
+                VERIFICATION_NA: "Task completed.",
+            }[verification.status]
+            if status == "FAILED":
+                label = "Task failed."
+            try:
+                self.ui.finish_task_workspace(
+                    (annotated if isinstance(annotated, str)
+                     else str(annotated))[:2000],
+                    label,
+                    100,
+                )
+            except Exception:
+                pass
+            if verification.status != VERIFICATION_NA:
+                try:
+                    self.ui.write_log(
+                        f"Verification [{name}]: {verification.status} — "
+                        f"{verification.detail}")
+                except Exception:
+                    pass
+                if not getattr(fc, "silent_completion", False):
+                    try:
+                        self.ui.set_live_subtitles(
+                            "HELIOS-AI", verification.summary(name), interim=False)
+                    except Exception:
+                        pass
         return response
 
     async def _execute_tool_impl(self, fc) -> types.FunctionResponse:
@@ -5612,7 +5915,6 @@ class HeliosAiLive:
             else:
                 loop = asyncio.get_event_loop()
                 result = await loop.run_in_executor(None, undo_stack.undo_last)
-            self.speak("Undone.")
             return types.FunctionResponse(name=name, id=fc.id, response={"result": result})
 
         elif name == "recall_memory":
@@ -5623,8 +5925,6 @@ class HeliosAiLive:
         elif name == "execute_protocol":
             protocol_name = args.get("protocol", "")
             res = protocols.execute(protocol_name)
-            msg = res.get("result", res.get("error", "Protocol completed."))
-            self.speak(msg)
             return types.FunctionResponse(name=name, id=fc.id, response={"result": res})
 
         elif name == "get_sensorium_telemetry":
@@ -5660,7 +5960,7 @@ class HeliosAiLive:
                 msg = "Invalid action."
                 res = {"error": msg}
 
-            self.speak(msg)
+            self.ui.write_log(f"Helios-Ai: {msg}")
             self.ui.set_state("LISTENING")
             return types.FunctionResponse(name=name, id=fc.id, response={"result": res})
 
@@ -5951,6 +6251,9 @@ class HeliosAiLive:
             elif name == "smart_home_control":
                 command_text = str(args.get("command") or "").strip()
                 r = await loop.run_in_executor(None, lambda: self._smart_home.execute_command(command_text))
+                # The service already re-read device state; pass its verdict
+                # to dispatch instead of checking a second time.
+                set_pending_verification((r or {}).get("verification"))
                 result = str((r or {}).get("detail") or "Smart-home command completed.")
 
 
@@ -6412,13 +6715,18 @@ class HeliosAiLive:
 
         execution_failed = execution_failed or is_failure_result(result)
         try:
-            if not getattr(fc, "silent_completion", False) and not execution_failed:
-                self.speak(f"{name.replace('_', ' ')} completed.")
-            self.ui.finish_task_workspace(
-                result,
-                "Task failed." if execution_failed else "Task completed.",
-                100,
-            )
+            # No success claim yet: _execute_tool verifies the outcome
+            # first, then sets the final workspace status and subtitle.
+            if execution_failed:
+                self.ui.finish_task_workspace(result, "Task failed.", 100)
+            else:
+                if not getattr(fc, "silent_completion", False):
+                    self.speak(f"{name.replace('_', ' ')} ran. Verifying the result.")
+                self.ui.update_task_workspace(
+                    status="Verifying result",
+                    output=str(result)[:500],
+                    percent=95,
+                )
         except Exception:
             pass
 
@@ -6581,21 +6889,38 @@ class HeliosAiLive:
                             except Exception:
                                 pass
 
-                # 2. If Helios-Ai is actively speaking: check ONLY for deliberate user barge-in!
+                # 2. If Helios-Ai is actively speaking: check ONLY for
+                # deliberate user barge-in. EchoGuard separates the user's
+                # voice from our own speaker output (no true AEC — see
+                # core/echo.py); BargeInController applies the settings
+                # toggle, energy floor, onset grace and confirmation.
                 if helios_ai_speaking:
-                    norm_lvl = lvl / 32767.0
+                    self._refresh_barge_in_settings()
+                    settings = self._barge_in.settings
                     user_speaking = False
-                    # Allow a 250ms onset grace period so initial speaker transients do not false-trigger
-                    speech_duration = now - getattr(self, "_spoke_start_time", 0.0)
-                    if speech_duration > 0.25:
+                    if settings.enabled:
                         try:
-                            user_speaking = self._echo.is_user_speech(indata, SEND_SAMPLE_RATE, norm_lvl)
+                            # Level units: RMS/full-scale, matching
+                            # note_output() in _play_audio.
+                            user_speaking = self._echo.is_user_speech(
+                                indata, SEND_SAMPLE_RATE, lvl / 32767.0)
                         except Exception:
                             pass
-                    # Interrupt only if EchoGuard positively identifies sustained user speech formants
-                    if user_speaking and lvl > 350.0:
-                        loop.call_soon_threadsafe(self.trigger_barge_in)
-                    # Never stream speaker audio back to Gemini Live
+                    decision = self._barge_in.on_mic_frame(
+                        mic_rms=lvl, echo_user_speech=user_speaking,
+                        source="pc_mic", now=now)
+                    if decision.should_interrupt:
+                        # Controller already recorded the interruption and
+                        # moved to LISTENING; trigger_barge_in stops the
+                        # actual playback/TTS and drains the queues.
+                        rec = decision.record
+                        loop.call_soon_threadsafe(
+                            lambda rec=rec: self.trigger_barge_in(
+                                source="pc_mic", force=True, record=rec))
+                    # Never stream speaker audio back to Gemini Live: the
+                    # interrupting utterance's first frames are the cost of
+                    # not feeding our own voice to the model. Frames after
+                    # the interrupt stream normally (state is LISTENING).
                     return
 
                 # 3. If in post-speech echo tail (room reverberation): discard frame
@@ -6660,6 +6985,7 @@ class HeliosAiLive:
                             txt = sc.output_transcription.text
                             if txt:
                                 out_buf.append(txt)
+                                self._barge_in.note_transcript("".join(out_buf).strip())
                                 if hasattr(self.ui, "set_live_subtitles"):
                                     self.ui.set_live_subtitles("HELIOS-AI", "".join(out_buf).strip(), interim=True)
                         elif getattr(sc, "model_turn", None):
@@ -6668,6 +6994,7 @@ class HeliosAiLive:
                                     txt = part.text
                                     if txt and txt not in out_buf:
                                         out_buf.append(txt)
+                                        self._barge_in.note_transcript("".join(out_buf).strip())
                                         if hasattr(self.ui, "set_live_subtitles"):
                                             self.ui.set_live_subtitles("HELIOS-AI", "".join(out_buf).strip(), interim=True)
 
@@ -6691,6 +7018,7 @@ class HeliosAiLive:
 
                         if sc.turn_complete:
                             self._server_turn_active = False
+                            _was_interrupted = bool(getattr(self, "_discard_server_audio", False))
                             self._discard_server_audio = False
                             full_in = "".join(in_buf).strip()
                             if full_in:
@@ -6700,7 +7028,11 @@ class HeliosAiLive:
                             in_buf = []
 
                             full_out = "".join(out_buf).strip()
-                            if full_out:
+                            if full_out and _was_interrupted:
+                                # Barge-in cut this turn off: it is recorded
+                                # on the controller, not delivered.
+                                self.ui.write_log(f"Helios-Ai (interrupted): {full_out}")
+                            elif full_out:
                                 self.ui.write_log(f"Helios-Ai: {full_out}")
                                 if hasattr(self.ui, "set_live_subtitles"):
                                     self.ui.set_live_subtitles("HELIOS-AI", full_out, interim=False)
@@ -6772,7 +7104,7 @@ class HeliosAiLive:
                 try:
                     pcm = np.frombuffer(chunk, dtype=np.int16)
                     lvl = float(np.sqrt(np.mean(np.square(pcm, dtype=np.float32))))
-                    self._echo.note_output(pcm, RECEIVE_SAMPLE_RATE, lvl)
+                    self._echo.note_output(pcm, RECEIVE_SAMPLE_RATE, lvl / 32767.0)
                     self.ui.set_audio_frame(chunk, RECEIVE_SAMPLE_RATE, "playback")
                     self.ui.set_audio_level(min(1.0, lvl / 2500.0))
                     # Relay output audio chunk to any connected browser/mobile live voice clients
@@ -6780,7 +7112,13 @@ class HeliosAiLive:
                     LiveVoiceEngine.get_instance().broadcast_audio_chunk(chunk)
                 except Exception:
                     pass
-                await asyncio.to_thread(stream.write, chunk)
+                # ~50 ms slices: a barge-in (discard flag) stops audible
+                # playback within a slice instead of after a whole chunk.
+                _slice = RECEIVE_SAMPLE_RATE // 20 * 2
+                for _off in range(0, len(chunk), _slice):
+                    if getattr(self, "_discard_server_audio", False):
+                        break
+                    await asyncio.to_thread(stream.write, chunk[_off:_off + _slice])
         except Exception as e:
             print(f"[HELIOS-AI HELIOS-AI] ❌ Play: {e}")
             raise

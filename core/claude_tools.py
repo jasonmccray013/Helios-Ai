@@ -481,6 +481,9 @@ try:
 except Exception as _exc:
     import traceback
     traceback.print_exc()
+    # Exit non-zero: without this the wrapper reports success=True for code
+    # that raised, and dispatch has no way to tell.
+    sys.exit(1)
 """
 
         python_exe = sys.executable
