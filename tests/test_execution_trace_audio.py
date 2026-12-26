@@ -32,16 +32,20 @@ def test_pcm_fft_bins_detect_frequency_and_silence():
     assert pcm_frame_to_bins(bytes(4096 * 2), sample_rate) == [0.0] * 9
 
 
-def test_spec_glow_colors_are_exact():
-    assert state_color("standby") == "#ffd700"
-    assert state_color("listening") == "#ffd700"
-    assert state_color("capturing") == "#00bfff"
+def test_cyan_standby_glow_colors_are_exact():
+    assert state_color("idle") == "#e0fbff"
+    assert state_color("standby") == "#e0fbff"
+    assert state_color("listening") == "#00e5ff"
+    assert state_color("capturing") == "#00e5ff"
+    assert state_color("speaking") == "#00e5ff"
     assert state_color("thinking") == "#a855f7"
     assert state_color("executing") == "#22c55e"
     assert state_color("muted") == "#ff3b30"
-    assert state_rgb("idle") == (255, 215, 0)
-    assert state_rgb("listening") == (255, 215, 0)
-    assert state_rgb("speaking") == (0, 191, 255)
+    assert state_rgb("idle") == (224, 251, 255)
+    assert state_rgb("standby") == (224, 251, 255)
+    assert state_rgb("listening") == (0, 229, 255)
+    assert state_rgb("capturing") == (0, 229, 255)
+    assert state_rgb("speaking") == (0, 229, 255)
     assert state_rgb("thinking") == (168, 85, 247)
     assert state_rgb("executing") == (34, 197, 94)
     assert state_rgb("muted") == (255, 59, 48)

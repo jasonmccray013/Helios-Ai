@@ -116,6 +116,23 @@ config/                        Configuration examples and defaults
 tests/                         Automated tests
 ```
 
+### Desktop color / state palette
+
+The desktop UI is electric cyan on near-black (no gold). Voice/state
+colors come from `core/voice_spectrum.py` (`STATE_COLORS`) and are shared
+by the waveform, status badges, and HUD glow:
+
+| State | Color |
+| --- | --- |
+| Idle / standby | Bright white-cyan `#e0fbff` |
+| Listening / capturing / speaking | Electric cyan `#00e5ff` |
+| Thinking / reasoning / processing | Purple `#a855f7` |
+| Executing / working | Green `#22c55e` |
+| Muted / error | Red `#ff3b30` |
+
+The default app theme is **Cyan**; a saved legacy `"Gold"` theme value is
+migrated to electric cyan on load.
+
 ## Smart home
 
 Implemented providers: **Atomberg**, **TP-Link Kasa**, and **Home

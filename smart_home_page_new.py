@@ -162,16 +162,16 @@ class AddDeviceDialog(QDialog):
 
     def _brand_glyph(self, key: str) -> str:
         return {
-            "atomberg": "🌀",
-            "kasa": "🔌",
-            "hue": "💡",
-            "lg": "📺",
-            "daikin": "❄️",
-            "tuya": "⚙️",
-            "nest": "🏠",
-            "smartthings": "📡",
-            "home_assistant": "🏡"
-        }.get(key, "⚙️")
+            "atomberg": "◐",
+            "kasa": "▣",
+            "hue": "◉",
+            "lg": "▭",
+            "daikin": "✳",
+            "tuya": "⚙",
+            "nest": "⌂",
+            "smartthings": "◎",
+            "home_assistant": "⌂"
+        }.get(key, "⚙")
 
     def _build_platform_page(self) -> QWidget:
         page = QWidget()
@@ -522,7 +522,7 @@ class _DeviceTile(ClickableFrame):
         self.set_active(False)
 
     def _glyph(self, kind: str) -> str:
-        return {"fan": "🌀", "light": "💡", "ac": "❄️", "tv": "📺", "plug": "🔌", "sensor": "📡", "curtain": "🪟", "vacuum": "🧹"}.get(kind, "⚙️")
+        return {"fan": "◐", "light": "◉", "ac": "✳", "tv": "▭", "plug": "▣", "sensor": "◎", "curtain": "▦", "vacuum": "◐"}.get(kind, "⚙")
 
     def _make_slider(self, minv: int, maxv: int, value: int) -> QSlider:
         slider = QSlider(Qt.Orientation.Horizontal)
@@ -633,11 +633,11 @@ class _DeviceTile(ClickableFrame):
             if is_on:
                 tags_row = QHBoxLayout()
                 tags_row.setSpacing(6)
-                cool_lbl = QLabel("❄️ Cool")
+                cool_lbl = QLabel("✳ Cool")
                 cool_lbl.setFont(QFont("Segoe UI", 8))
                 cool_lbl.setStyleSheet("color: rgba(255, 255, 255, 0.7); background: rgba(255, 255, 255, 0.05); border-radius: 4px; padding: 2px 6px;")
                 
-                fan_lbl = QLabel("🌀 Fan Auto")
+                fan_lbl = QLabel("◐ Fan Auto")
                 fan_lbl.setFont(QFont("Segoe UI", 8))
                 fan_lbl.setStyleSheet("color: rgba(255, 255, 255, 0.7); background: rgba(255, 255, 255, 0.05); border-radius: 4px; padding: 2px 6px;")
                 
@@ -843,7 +843,7 @@ class HeliosAiHomePage(QWidget):
         vf = QHBoxLayout(self._voice_frame)
         vf.setContentsMargins(18, 16, 18, 16)
         vf.setSpacing(16)
-        self._mic_orb = QLabel("🎤")
+        self._mic_orb = QLabel("◉")
         self._mic_orb.setFixedSize(86, 86)
         self._mic_orb.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._mic_orb.setFont(QFont("Segoe UI", 26))
@@ -971,7 +971,7 @@ class HeliosAiHomePage(QWidget):
         lay.addLayout(left, 1)
         
         # Micro wave button on right
-        mic_btn = QPushButton("🎙️")
+        mic_btn = QPushButton("◉")
         mic_btn.setFixedSize(38, 38)
         mic_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         mic_btn.setStyleSheet(f"""
@@ -1329,7 +1329,7 @@ class HeliosAiHomePage(QWidget):
         self._activity_list.addStretch(1)
 
     def _activity_glyph(self, kind: str) -> str:
-        return {"fan": "🌀", "light": "💡", "ac": "❄️", "tv": "📺", "plug": "🔌"}.get(kind, "⚙️")
+        return {"fan": "◐", "light": "◉", "ac": "✳", "tv": "▭", "plug": "▣"}.get(kind, "⚙")
 
     def _on_tile_selected(self, device_id: str):
         device = self._service.get_device(device_id)
@@ -1381,7 +1381,7 @@ class HeliosAiHomePage(QWidget):
         if hasattr(self, "_voice_cmd_lbl") and self._voice_cmd_lbl:
             self._voice_cmd_lbl.setText({"Idle": '"Helios-Ai"', "Listening": '"Turn bedroom fan to speed 4"', "Thinking": '"Understanding..."', "Executing": '"Applying command..."', "Completed": '"Done"'}.get(self._voice_state, '"Helios-Ai"'))
         if hasattr(self, "_mic_orb") and self._mic_orb:
-            self._mic_orb.setText("🎙️" if self._voice_state in ("Listening", "Executing") else "🎙️")
+            self._mic_orb.setText("◉" if self._voice_state in ("Listening", "Executing") else "◉")
 
     def _open_add_device(self):
         dialog = AddDeviceDialog(self._service, self)

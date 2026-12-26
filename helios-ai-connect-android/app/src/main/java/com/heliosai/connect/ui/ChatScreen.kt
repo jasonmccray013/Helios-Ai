@@ -67,7 +67,7 @@ fun ChatScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = Color.White)
+                        Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.primary)
                     }
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
@@ -105,8 +105,8 @@ fun ChatScreen(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(24.dp))
-                        .background(Color(0xFF1A1A1A)),
-                    placeholder = { Text("Message Helios-Ai...", color = Color.Gray) },
+                        .background(Color(0xFF0B1420)),
+                    placeholder = { Text("Message Helios-Ai...", color = MaterialTheme.colorScheme.onSurfaceVariant) },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = MaterialTheme.colorScheme.primary,
                         unfocusedBorderColor = Color.Transparent,
@@ -138,12 +138,12 @@ fun ChatScreen(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(if (inputText.isNotBlank()) MaterialTheme.colorScheme.primary else Color(0xFF333333))
+                        .background(if (inputText.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
                 ) {
                     Icon(
                         Icons.Default.Send,
                         contentDescription = "Send",
-                        tint = if (inputText.isNotBlank()) Color.Black else Color.Gray,
+                        tint = if (inputText.isNotBlank()) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -169,10 +169,10 @@ fun ChatMessageBubble(message: ChatMessage) {
                     .size(32.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primary)
-                    .border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape),
+                    .border(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Text("B", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("H", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
             Spacer(modifier = Modifier.width(8.dp))
         }
@@ -193,11 +193,11 @@ fun ChatMessageBubble(message: ChatMessage) {
                     )
                     .background(
                         if (isUser) MaterialTheme.colorScheme.primary.copy(alpha = 0.9f)
-                        else Color(0xFF222222)
+                        else MaterialTheme.colorScheme.surfaceVariant
                     )
                     .border(
                         1.dp,
-                        if (isUser) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.1f),
+                        if (isUser) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
                         RoundedCornerShape(
                             topStart = 16.dp,
                             topEnd = 16.dp,
@@ -209,7 +209,7 @@ fun ChatMessageBubble(message: ChatMessage) {
             ) {
                 Text(
                     text = message.text,
-                    color = if (isUser) Color.Black else Color.White,
+                    color = if (isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                     fontSize = 15.sp,
                     lineHeight = 22.sp
                 )
@@ -221,14 +221,14 @@ fun ChatMessageBubble(message: ChatMessage) {
             ) {
                 Text(
                     text = timeStr,
-                    color = Color.Gray,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 11.sp
                 )
                 if (isUser && message.status.isNotEmpty()) {
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "• ${message.status}",
-                        color = Color.Gray,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 11.sp
                     )
                 }

@@ -68,7 +68,7 @@ def generate_circuit_html(circuit: Dict[str, Any]) -> str:
     --text-dim: #94a3b8;
     --accent-cyan: #00f0ff;
     --accent-orange: #f97316;
-    --accent-gold: #fbbf24;
+    --accent-white-cyan: #e0fbff;
     --accent-green: #22c55e;
   }}
 

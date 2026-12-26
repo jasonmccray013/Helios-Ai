@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Helios mark: cyan rings + waveform, matching assets/Helios-Ai_Lite_Logo.png.
+     Art stays inside the adaptive-icon safe zone (center 66dp of 108dp). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#00B8D4" android:strokeWidth="1.5" android:fillColor="#00000000" android:pathData="M54,24a30,30 0 1,0 0.01,0"/>
+    <path android:strokeColor="#00B8D4" android:strokeWidth="1.5" android:fillColor="#00000000" android:pathData="M54,30a24,24 0 1,0 0.01,0"/>
+    <path android:strokeColor="#00B8D4" android:strokeWidth="1.5" android:fillColor="#00000000" android:pathData="M54,36a18,18 0 1,0 0.01,0"/>
+    <path android:strokeColor="#00E5FF" android:strokeWidth="3.6" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M36.5,45L36.5,63"/>
+    <path android:strokeColor="#00E5FF" android:strokeWidth="3.6" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M41,34L41,74"/>
+    <path android:strokeColor="#00E5FF" android:strokeWidth="3.6" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M45.5,37L45.5,71"/>
+    <path android:strokeColor="#00E5FF" android:strokeWidth="3.6" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M50,44L50,64"/>
+    <path android:strokeColor="#E6F7FF" android:strokeWidth="3.6" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M54.5,32L54.5,76"/>
+    <path android:strokeColor="#00E5FF" android:strokeWidth="3.6" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M59,37L59,71"/>
+    <path android:strokeColor="#00E5FF" android:strokeWidth="3.6" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M63.5,44L63.5,64"/>
+    <path android:strokeColor="#00E5FF" android:strokeWidth="3.6" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M68,33L68,75"/>
+    <path android:strokeColor="#00E5FF" android:strokeWidth="3.6" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M72.5,39L72.5,69"/>
+</vector>

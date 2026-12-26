@@ -2,11 +2,13 @@ import numpy as np
 
 
 STATE_COLORS = {
-    "idle": "#ffd700",
-    "standby": "#ffd700",
-    "listening": "#ffd700",
-    "capturing": "#00bfff",
-    "speaking": "#00bfff",
+    # Standby/idle: bright white-cyan. Listening/capturing/speaking:
+    # electric cyan. Thinking: purple. Executing: green. Muted: red.
+    "idle": "#e0fbff",
+    "standby": "#e0fbff",
+    "listening": "#00e5ff",
+    "capturing": "#00e5ff",
+    "speaking": "#00e5ff",
     "thinking": "#a855f7",
     "reasoning": "#a855f7",
     "processing": "#a855f7",
