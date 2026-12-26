@@ -1205,8 +1205,10 @@ TOOL_DECLARATIONS = [
         "description": (
             "Routes a Helios-Ai Connect command to a paired device through the gateway. "
             "Supported actions: get_device_info, get_battery, flashlight_on, flashlight_off, launch_app, "
-            "open_url, volume_get, volume_set, unlock_phone, file_list, file_read, file_write, file_delete, "
+            "open_url, volume_get, volume_set, file_list, file_read, file_write, file_delete, "
             "ui_dump, ui_tap, ui_swipe, ui_type. "
+            "unlock_phone is NOT implemented and is refused: never try to unlock a phone, "
+            "enter a lock-screen PIN, or work around the lock screen with UI automation. "
             "Do not execute device operations directly anywhere else."
         ),
         "parameters": {
@@ -1225,7 +1227,7 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "unlock_device",
-        "description": "Unlocks a paired Android device using its saved PIN.",
+        "description": "NOT IMPLEMENTED: remote phone unlock is refused by design (it would require storing/replaying the lock-screen PIN). Call this only to explain that; never attempt PIN entry or lock-screen workarounds.",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -1548,7 +1550,7 @@ TOOL_DECLARATIONS = [
                                 "items": {"type": "STRING"},
                                 "description": "Bullet points for the slide"
                             },
-                            "notes": {"type": "STRING", "description": "Optional speaker note or footnote"}
+                            "notes": {"type": "STRING", "description": "Optional speaker notes; written to the PowerPoint notes slide (presenter view), not shown on the slide"}
                         },
                         "required": ["title"]
                     },
@@ -1654,17 +1656,20 @@ TOOL_DECLARATIONS = [
     {
         "name": "pdf_document",
         "description": (
-            "Creates editable-style PDF documents (.pdf) from structured content or converts DOCX / text files into PDFs. "
-            "Use for PDF creation, PDF exports, and PDF generation requests that need a direct file output."
+            "Creates PDF documents (.pdf) from structured content, converts DOCX / TXT / MD / RST / LOG files into PDFs, "
+            "merges PDFs, extracts selected pages into a new PDF, and extracts PDF text. "
+            "Use for PDF creation, export, merge, and page/text extraction requests that need a direct file output."
         ),
         "parameters": {
             "type": "OBJECT",
             "properties": {
                 "action": {
                     "type": "STRING",
-                    "description": "create | create_report | create_letter | convert"
+                    "description": "create | create_report | create_letter | convert | merge | extract_pages | extract_text"
                 },
-                "file_path": {"type": "STRING", "description": "Existing file to convert, typically .docx or .txt"},
+                "file_path": {"type": "STRING", "description": "Existing file to convert (.docx/.txt/.md/.rst/.log) or PDF to extract from"},
+                "file_paths": {"type": "ARRAY", "items": {"type": "STRING"}, "description": "Source PDF paths for action=merge (two or more)"},
+                "pages": {"type": "STRING", "description": "1-based page selection for extract_pages/extract_text, e.g. '1,3-5'"},
                 "output_path": {"type": "STRING", "description": "Optional output path for the saved .pdf"},
                 "title": {"type": "STRING", "description": "PDF title"},
                 "subtitle": {"type": "STRING", "description": "Optional subtitle"},
@@ -5888,7 +5893,7 @@ class HeliosAiLive:
                         None,
                         lambda: create_presentation(parameters=args, player=self.ui)
                     )
-                result = r or "Presentation created."
+                result = r or "Presentation tool returned no result; nothing was created."
 
             elif name == "spreadsheet_builder":
                 if not args.get("worksheets") and not args.get("sheets"):
@@ -5903,7 +5908,7 @@ class HeliosAiLive:
                         None,
                         lambda: create_spreadsheet(parameters=args, player=self.ui)
                     )
-                result = r or "Spreadsheet created."
+                result = r or "Spreadsheet tool returned no result; nothing was created."
 
 
             elif name == "word_document":
@@ -5915,14 +5920,14 @@ class HeliosAiLive:
                     None,
                     lambda: word_document(parameters=args, player=self.ui, speak=self.speak)
                 )
-                result = r or "Word document handled."
+                result = r or "Word tool returned no result; nothing was changed."
 
             elif name == "pdf_document":
                 r = await loop.run_in_executor(
                     None,
                     lambda: create_pdf(parameters=args, player=self.ui)
                 )
-                result = r or "PDF created."
+                result = r or "PDF tool returned no result; nothing was created."
 
             elif name == "screen_process":
                 if hasattr(self, "set_scanning"):
@@ -6784,40 +6789,54 @@ class HeliosAiLive:
             stream.stop()
             stream.close()
 
-    async def run(self):
-        # announce boot steps to UI overlay (thread-safe wrappers)
+    def _boot(self, step: str, status: str, detail: str = ""):
+        """Report one real startup transition. Percent is derived by
+        core.boot_progress from step states; no hard-coded numbers."""
         try:
-            self.ui.boot_add_step("Load configuration")
-            self.ui.boot_add_step("Start attention monitor")
-            self.ui.boot_add_step("Start dashboard server")
-            self.ui.boot_add_step("Initialize audio")
-            self.ui.boot_add_step("Connect AI backend")
-            self.ui.boot_add_step("Finalize startup")
-            self.ui.boot_set_progress(3, "Preparing startup...")
+            self.ui.boot_set_step_status(step, status, detail)
         except Exception:
             pass
 
-        self._attention_monitor.start()
+    async def run(self):
+        # Steps were registered by the UI before the overlay showed
+        # (core.boot_progress.BOOT_STEPS). Each transition below happens
+        # only when the work itself starts, finishes, or fails.
+        # Configuration/API key were loaded before this runner started
+        # (main() waits for the key, __init__ builds the monitor), so
+        # reaching run() is the honest completion point for that step.
+        self._boot("Load configuration", "done", "Configuration loaded")
+
+        self._boot("Start attention monitor", "running")
         try:
-            self.ui.boot_set_step_status("Start attention monitor", "done")
-            self.ui.boot_set_progress(12, "Attention monitor online")
-        except Exception:
-            pass
-        if self._dashboard is not None:
+            self._attention_monitor.start()
+            self._boot("Start attention monitor", "done", "Attention monitor online")
+        except Exception as exc:
+            self._boot("Start attention monitor", "failed", f"Attention monitor failed: {exc}")
+
+        if self._dashboard is None:
+            self._boot("Start dashboard server", "skipped",
+                       "Dashboard unavailable (dependencies missing or disabled)")
+        else:
+            self._boot("Start dashboard server", "running")
             if not self._dashboard_started:
                 self._dashboard_started = True
                 asyncio.create_task(self._serve_dashboard())
-                try:
-                    self.ui.boot_set_step_status("Start dashboard server", "done")
-                    self.ui.boot_set_progress(22, "Mobile connect server running")
-                except Exception:
-                    pass
             asyncio.create_task(self._consume_remote_commands())
             asyncio.create_task(self._relay_phone_audio())
-        try:
-            self.ui.boot_set_progress(36, "Initializing AI client")
-        except Exception:
-            pass
+            # "Done" means something is actually listening on the
+            # dashboard port -- not merely that a task was created.
+            listening = False
+            for _ in range(30):
+                if _is_port_in_use(8000):
+                    listening = True
+                    break
+                await asyncio.sleep(0.1)
+            if listening:
+                self._boot("Start dashboard server", "done",
+                           "Mobile connect server listening on port 8000")
+            else:
+                self._boot("Start dashboard server", "failed",
+                           "Dashboard did not start listening on port 8000 within 3s")
 
         client = genai.Client(
             api_key=_get_api_key(),
@@ -6827,6 +6846,7 @@ class HeliosAiLive:
         while True:
             try:
                 print("[HELIOS-AI HELIOS-AI] 🔌 Connecting...")
+                self._boot("Connect AI backend", "running", "Connecting to AI backend...")
                 self.ui.set_state("THINKING")
                 config = self._build_config()
 
@@ -6840,19 +6860,18 @@ class HeliosAiLive:
                         self.out_queue      = asyncio.Queue()  # Fix: removed maxsize=10 to prevent dropping packets
                         
                         print("[HELIOS-AI HELIOS-AI] ✅ Connected.")
-                        try:
-                            self.ui.boot_set_step_status("Connect AI backend", "done")
-                            self.ui.boot_set_progress(75, "AI backend connected")
-                        except Exception:
-                            pass
+                        self._boot("Connect AI backend", "done", "AI backend connected")
                         self.ui.set_state("LISTENING")
                         self.ui.write_log("SYS: Helios-Ai online.")
 
-                        tg.create_task(self._send_realtime())
-                        tg.create_task(self._listen_audio())
-                        tg.create_task(self._relay_phone_audio())
-                        tg.create_task(self._receive_audio())
-                        tg.create_task(self._play_audio())
+                        self._boot("Start audio tasks", "running")
+                        audio_tasks = [
+                            tg.create_task(self._send_realtime()),
+                            tg.create_task(self._listen_audio()),
+                            tg.create_task(self._relay_phone_audio()),
+                            tg.create_task(self._receive_audio()),
+                            tg.create_task(self._play_audio()),
+                        ]
                         if not self._startup_briefing_started:
                             self._startup_briefing_started = True
                             threading.Thread(
@@ -6861,17 +6880,27 @@ class HeliosAiLive:
                                 daemon=True,
                                 name="daily-briefing",
                             ).start()
-                        try:
-                            self.ui.boot_set_step_status("Initialize audio", "done")
-                            self.ui.boot_set_progress(92, "Audio subsystems online")
-                        except Exception:
-                            pass
-                        # finalize
-                        try:
-                            self.ui.boot_set_step_status("Finalize startup", "done")
-                            self.ui.boot_set_progress(100, "Startup complete")
-                        except Exception:
-                            pass
+                        # Honest check: give the audio tasks a beat and
+                        # report failure if any already died (e.g. no
+                        # microphone) instead of claiming audio is online.
+                        await asyncio.sleep(0.25)
+                        audio_error = None
+                        for task in audio_tasks:
+                            if task.done() and not task.cancelled():
+                                exc = task.exception()
+                                if exc is not None:
+                                    audio_error = exc
+                                    break
+                        if audio_error is not None:
+                            self._boot("Start audio tasks", "failed",
+                                       f"Audio task failed: {audio_error}")
+                        else:
+                            self._boot("Start audio tasks", "done",
+                                       "Audio tasks running")
+                        self._boot("Finalize startup", "running")
+                        self._boot("Finalize startup", "done",
+                                   "Startup complete" if audio_error is None
+                                   else "Startup complete with audio failure (see log)")
                 finally:
                     try:
                         await connect_cm.__aexit__(None, None, None)
@@ -6881,6 +6910,16 @@ class HeliosAiLive:
             except Exception as e:
                 print(f"[HELIOS-AI HELIOS-AI] ⚠️ {e}")
                 traceback.print_exc()
+                # Only blame the connect step if it never completed; a
+                # later audio/session failure must not rewrite history.
+                try:
+                    _steps = {st["name"]: st["status"]
+                              for st in self.ui.boot_snapshot()["steps"]}
+                except Exception:
+                    _steps = {}
+                if _steps.get("Connect AI backend") != "done":
+                    self._boot("Connect AI backend", "failed",
+                               f"AI backend connection failed: {e} (retrying)")
                 if _is_gemini_limit_error(e):
                     self._use_openrouter_first = True
                 self.session = None

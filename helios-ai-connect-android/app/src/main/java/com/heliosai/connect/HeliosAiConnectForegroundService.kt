@@ -15,6 +15,8 @@ import com.heliosai.connect.core.AgentStateStore
 import com.heliosai.connect.core.ConnectionState
 import com.heliosai.connect.network.HeliosAiWebSocketClient
 import com.heliosai.connect.pairing.PairingStorage
+import com.heliosai.connect.sync.LocationSyncManager
+import com.heliosai.connect.sync.SyncEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,27 +27,21 @@ class HeliosAiConnectForegroundService : Service() {
     private val scope = CoroutineScope(Job() + Dispatchers.IO)
     private lateinit var storage: PairingStorage
     private lateinit var client: HeliosAiWebSocketClient
+    private lateinit var locationSync: LocationSyncManager
     private var started = false
 
     override fun onCreate() {
         super.onCreate()
         storage = PairingStorage(this)
         client = HeliosAiWebSocketClient(this, storage, DeviceCommandHandler(this))
+        locationSync = LocationSyncManager(this)
+        SyncEngine.init(this)
         createNotificationChannel()
-        try {
-            val notification = buildNotification("Helios-Ai Connect", "Starting connection")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-            } else {
-                startForeground(NOTIFICATION_ID, notification)
-            }
-        } catch (security: SecurityException) {
-            stopSelf()
-            return
-        } catch (t: Throwable) {
+        if (!enterForeground()) {
             stopSelf()
             return
         }
+        refreshLocationSync()
         scope.launch {
             AgentStateStore.connectionState.collect {
                 updateNotification()
@@ -68,9 +64,75 @@ class HeliosAiConnectForegroundService : Service() {
                 }
                 return START_STICKY
             }
+            ACTION_REFRESH_SYNC -> {
+                // Consent/permission changed in the UI: re-evaluate the
+                // foreground-service type and location updates now.
+                enterForeground()
+                refreshLocationSync()
+                connectIfPossible()
+                return START_STICKY
+            }
         }
         connectIfPossible()
         return START_STICKY
+    }
+
+    /**
+     * Foreground with dataSync always, plus the location type only while
+     * location sync is opted in AND permission is granted. Android 14+
+     * rejects startForeground with the location type when its permission
+     * prerequisite is missing, so the type must follow consent state --
+     * never declare-and-hope. Falls back to dataSync-only (and says so)
+     * if the platform still refuses.
+     */
+    private fun enterForeground(): Boolean {
+        val notification = buildNotification("Helios-Ai Connect", "Starting connection")
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return try {
+                startForeground(NOTIFICATION_ID, notification)
+                true
+            } catch (t: Throwable) {
+                false
+            }
+        }
+        var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        if (::locationSync.isInitialized && locationSync.isAllowed()) {
+            type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        }
+        return try {
+            startForeground(NOTIFICATION_ID, notification, type)
+            true
+        } catch (security: SecurityException) {
+            AgentStateStore.addLog(
+                "Foreground service location type refused (${security.message}); " +
+                    "continuing data-sync only, location sync will not run in background."
+            )
+            try {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+                )
+                true
+            } catch (t: Throwable) {
+                false
+            }
+        } catch (t: Throwable) {
+            false
+        }
+    }
+
+    private fun refreshLocationSync() {
+        if (!::locationSync.isInitialized) return
+        if (locationSync.isAllowed()) {
+            val status = locationSync.start()
+            AgentStateStore.addLog(status)
+            if (!locationSync.isRunning()) {
+                AgentStateStore.setError(status)
+            }
+        } else {
+            locationSync.stop()
+        }
     }
 
     private fun connectIfPossible() {
@@ -116,6 +178,8 @@ class HeliosAiConnectForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        if (::locationSync.isInitialized) locationSync.stop()
+        SyncEngine.setSender(null)
         client.disconnect()
         super.onDestroy()
     }
@@ -123,6 +187,7 @@ class HeliosAiConnectForegroundService : Service() {
     companion object {
         const val ACTION_STOP = "com.heliosai.connect.action.STOP"
         const val ACTION_SEND_CHAT = "com.heliosai.connect.action.SEND_CHAT"
+        const val ACTION_REFRESH_SYNC = "com.heliosai.connect.action.REFRESH_SYNC"
         const val EXTRA_CHAT_TEXT = "com.heliosai.connect.extra.CHAT_TEXT"
         private const val CHANNEL_ID = "heliosai_connect"
         private const val NOTIFICATION_ID = 4201

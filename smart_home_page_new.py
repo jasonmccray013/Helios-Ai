@@ -169,7 +169,8 @@ class AddDeviceDialog(QDialog):
             "daikin": "❄️",
             "tuya": "⚙️",
             "nest": "🏠",
-            "smartthings": "📡"
+            "smartthings": "📡",
+            "home_assistant": "🏡"
         }.get(key, "⚙️")
 
     def _build_platform_page(self) -> QWidget:
@@ -208,6 +209,7 @@ class AddDeviceDialog(QDialog):
                 "tuya": "background: rgba(255, 90, 95, 0.08); color: #ff5a5f; border: 1px solid rgba(255, 90, 95, 0.2); border-radius: 18px;",
                 "nest": "background: rgba(255, 255, 255, 0.05); color: #ffffff; border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 18px;",
                 "smartthings": "background: rgba(0, 100, 255, 0.08); color: #0064ff; border: 1px solid rgba(0, 100, 255, 0.2); border-radius: 18px;",
+                "home_assistant": "background: rgba(3, 169, 244, 0.08); color: #03a9f4; border: 1px solid rgba(3, 169, 244, 0.2); border-radius: 18px;",
             }.get(platform.key, "background: rgba(255, 255, 255, 0.05); color: #ffffff; border-radius: 18px;")
             badge.setStyleSheet(badge_style)
             lay_c.addWidget(badge)
@@ -228,6 +230,7 @@ class AddDeviceDialog(QDialog):
                 "tuya": "IoT switches & generic appliances",
                 "nest": "Thermostats & home security",
                 "smartthings": "Samsung hub & IoT integrations",
+                "home_assistant": "Lights, switches, climate & fans via your HA server",
             }.get(platform.key, "Smart home cloud connection")
             if not platform.available:
                 subtitle = "Not implemented yet"

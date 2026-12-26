@@ -994,10 +994,7 @@ def build_presentation_from_template(
                 bullet_items.append(_clean_text(bullet.get("text", "")))
             else:
                 bullet_items.append(_clean_text(str(bullet)))
-        if not bullet_items:
-            notes = _clean_text(spec.get("notes", ""))
-            if notes:
-                bullet_items = [notes]
+        # Speaker notes belong on the notes slide, never as visible bullets.
         if not bullet_items:
             bullet_items = [profile.get("presentation_type", "Key idea"), profile.get("audience", "Audience")]
 
@@ -1022,7 +1019,7 @@ def build_presentation_from_template(
                 pass
 
         if subtitle_shape is not None:
-            sub_text = _clean_text(spec.get("notes") or profile.get("audience") or profile.get("style") or "")
+            sub_text = _clean_text(profile.get("audience") or profile.get("style") or "")
             if not sub_text:
                 sub_text = profile.get("presentation_type", "")
             try:
@@ -1055,6 +1052,13 @@ def build_presentation_from_template(
                         slide.shapes.add_picture(str(image_path), left, top, width=width, height=height)
                     except Exception:
                         pass
+
+        notes = _clean_text(spec.get("notes", ""))
+        if notes:
+            try:
+                slide.notes_slide.notes_text_frame.text = notes
+            except Exception:
+                pass
 
         # If the template layout has no useful body placeholder, add a minimal text box so content is not lost.
         if not body_shapes and not picture_shape:

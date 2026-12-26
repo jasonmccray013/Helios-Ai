@@ -32,16 +32,19 @@ ABSOLUTE RULES:
 - Use pdf_document to create, compile, or generate PDF files (NEVER use file_controller for .pdf files).
 - Use word_document to create or generate Word (.docx) documents.
 - Use file_controller to save text/code files to disk.
-- Use cmd_control to open files or run system commands.
+- Use cmd_control ONLY for its safe subset: open a document file (optionally in notepad/an allowlisted editor), open a folder or http(s) URL, list a folder, disk usage, system info, process list, ping, DNS lookup. It never runs shell commands, executables, installs, deletions, shutdowns, or admin actions -- do not plan those through cmd_control.
 - Max 5 steps. Use the minimum steps needed.
 
 AVAILABLE TOOLS AND THEIR PARAMETERS:
 
 pdf_document
-  action: "create" | "convert" | "create_letter" (default: create)
-  title: string (required) — clear descriptive title for the PDF document
+  action: "create" | "convert" | "create_letter" | "merge" | "extract_pages" | "extract_text" (default: create)
+  title: string — clear descriptive title for the PDF document
   subtitle: string (optional) — brief subtitle
-  content: string (required) — full report or summary text to format into the PDF
+  content: string — full report or summary text to format into the PDF (create actions)
+  file_path: string — source file for convert (.docx/.txt/.md/.rst/.log) or extract_pages/extract_text (.pdf)
+  file_paths: list of strings — source PDFs for merge (two or more)
+  pages: string — 1-based page selection for extract, e.g. "1,3-5"
   output_path: string (optional, e.g. "downloads" or full path ending in .pdf)
   auto_open: boolean (optional, default: true)
 
@@ -86,9 +89,13 @@ file_controller
   name: string — filename
   content: string — file content (for write/create_file)
 
-cmd_control
-  task: string (required) — natural language description of what to do
-  visible: boolean (optional)
+cmd_control  (safe subset only; no shell, no executables, no delete/install/shutdown/admin)
+  action: "open_file" | "open_folder" | "open_url" | "list_dir" | "disk_usage" | "system_info" | "process_list" | "ping" | "dns_lookup" (preferred)
+  path: string (for open_file/open_folder/list_dir/disk_usage; "desktop", "downloads", etc. or a path under home)
+  app: string (optional editor for open_file: notepad, notepad++, wordpad, vscode)
+  url: string (for open_url; http/https only)
+  host: string (for ping/dns_lookup)
+  task: string (alternative: narrow natural language, e.g. "open notes.txt on desktop with notepad")
 
 computer_settings
   action: string (required)

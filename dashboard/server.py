@@ -10,7 +10,8 @@ Install deps:  pip install fastapi "uvicorn[standard]" cryptography
 """
 
 import asyncio
-from typing import Any, Optional
+import os
+from typing import Any, Callable, Optional
 import json
 import base64
 import hashlib
@@ -54,6 +55,23 @@ def _get_static_dir() -> Path:
 STATIC_DIR  = _get_static_dir()
 PORT        = 8000
 MAX_UPLOAD_MB = 500
+
+# Session/device lifetimes, enforced server-side on every request and
+# every WebSocket message. A dashboard auth token (from the one-time PIN
+# or QR key) is short-lived; the paired-device token stored by the phone
+# browser lives longer but still expires and can be revoked per device.
+# Override with HELIOS_DASHBOARD_SESSION_TTL_SECONDS /
+# HELIOS_DASHBOARD_DEVICE_TTL_SECONDS (positive integers).
+def _ttl_from_env(name: str, default: int) -> int:
+    try:
+        value = int(os.environ.get(name, "") or default)
+    except (TypeError, ValueError):
+        return default
+    return value if value > 0 else default
+
+
+SESSION_TTL_SECONDS = _ttl_from_env("HELIOS_DASHBOARD_SESSION_TTL_SECONDS", 12 * 3600)
+DEVICE_TTL_SECONDS = _ttl_from_env("HELIOS_DASHBOARD_DEVICE_TTL_SECONDS", 30 * 24 * 3600)
 
 
 def _make_uploads_dir() -> Path:
@@ -502,24 +520,217 @@ def _ensure_ssl_certs() -> bool:
 
 class DashboardServer:
 
-    def __init__(self):
+    def __init__(
+        self,
+        *,
+        session_ttl_seconds: int | None = None,
+        device_ttl_seconds: int | None = None,
+        clock: Callable[[], float] | None = None,
+    ):
         self._ip                          = _local_ip()
-        self._tokens: set[str]            = set()
+        self._clock                       = clock or time.time
+        self._session_ttl                 = (
+            int(session_ttl_seconds) if session_ttl_seconds and int(session_ttl_seconds) > 0
+            else SESSION_TTL_SECONDS
+        )
+        self._device_ttl                  = (
+            int(device_ttl_seconds) if device_ttl_seconds and int(device_ttl_seconds) > 0
+            else DEVICE_TTL_SECONDS
+        )
+        # auth_token → {session_key, issued_at, expires_at, source, device_id}
+        self._tokens: dict[str, dict]     = {}
         self._token_keys: dict[str, str]  = {}   # auth_token → session_key
+        # Hashes of revoked/expired credentials, kept until they would
+        # have expired anyway so callers get TOKEN_REVOKED / TOKEN_EXPIRED
+        # instead of an ambiguous "invalid". Hashes only, never raw tokens.
+        self._revoked_token_hashes: dict[str, float] = {}
+        self._expired_token_hashes: dict[str, float] = {}
+        self._revoked_device_hashes: dict[str, float] = {}
+        self._expired_device_hashes: dict[str, float] = {}
         self._aes_cache:  dict[str, bytes]= {}   # session_key → AES bytes
         self._clients: set[WebSocket]     = set()
+        self._token_sockets: dict[str, set] = {}  # auth_token → live websockets
         self._history: list[dict]         = []
         self._command_queue               = asyncio.Queue()
         self._wake_callback               = None
         self._connect_callback            = None
         self._pending_keys: dict[str, float] = {}
-        self._device_sessions: dict[str, dict] = {}  # device_token → {session_key}
+        # device_token → {session_key, device_id, created_at, expires_at, last_used_at}
+        self._device_sessions: dict[str, dict] = {}
         self._phone_audio_queue: asyncio.Queue    = asyncio.Queue(maxsize=200)
         self._uploads_dir                 = UPLOADS_DIR
         self._login_html                  = _read("login.html")
         self._app_html                    = _read("app.html")
         self._voice_html                  = _read("voice.html")
         self.app                          = self._build_app()
+
+
+    # ── token / paired-device lifecycle ──────────────────────────────────
+    # Every credential has an absolute expiry and can be revoked.
+    # Revoking a device also revokes every live session token issued from
+    # it and closes its WebSockets: revocation cuts current access, not
+    # just future logins. Error codes are explicit: AUTH_REQUIRED,
+    # TOKEN_INVALID, TOKEN_EXPIRED, TOKEN_REVOKED, DEVICE_TOKEN_INVALID,
+    # DEVICE_TOKEN_EXPIRED, DEVICE_REVOKED, DEVICE_NOT_FOUND.
+
+    @staticmethod
+    def _cred_hash(token: str) -> str:
+        return hashlib.sha256(str(token or "").encode("utf-8")).hexdigest()
+
+    @classmethod
+    def _public_device_id(cls, device_token: str) -> str:
+        """Stable public id for listing/revoking one device without
+        exposing its token."""
+        return cls._cred_hash(device_token)[:16]
+
+    def _prune(self, now: float | None = None) -> None:
+        now = self._clock() if now is None else now
+        for tok, record in list(self._tokens.items()):
+            if record["expires_at"] <= now:
+                self._expired_token_hashes[self._cred_hash(tok)] = (
+                    record["expires_at"] + self._session_ttl
+                )
+                del self._tokens[tok]
+                self._token_keys.pop(tok, None)
+        for dev_tok, record in list(self._device_sessions.items()):
+            if record["expires_at"] <= now:
+                self._expired_device_hashes[self._cred_hash(dev_tok)] = (
+                    record["expires_at"] + self._device_ttl
+                )
+                del self._device_sessions[dev_tok]
+                # Sessions minted from an expired device die with it.
+                self._revoke_sessions_for_device(record["device_id"], now=now)
+        for store in (
+            self._revoked_token_hashes, self._expired_token_hashes,
+            self._revoked_device_hashes, self._expired_device_hashes,
+        ):
+            for key, until in list(store.items()):
+                if until <= now:
+                    del store[key]
+        self._pending_keys = {k: v for k, v in self._pending_keys.items() if v > now}
+
+    def _issue_token(self, session_key: str, *, source: str, device_id: str = "") -> tuple[str, dict]:
+        now = self._clock()
+        self._prune(now)
+        tok = secrets.token_urlsafe(32)
+        record = {
+            "session_key": session_key,
+            "issued_at": now,
+            "expires_at": now + self._session_ttl,
+            "source": source,
+            "device_id": device_id,
+        }
+        self._tokens[tok] = record
+        self._token_keys[tok] = session_key
+        self._aes_key(session_key)
+        return tok, record
+
+    def _token_error(self, tok: str) -> str:
+        """'' if the token is currently valid, else an explicit code."""
+        tok = str(tok or "").strip()
+        if not tok:
+            return "AUTH_REQUIRED"
+        self._prune()
+        if tok in self._tokens:
+            return ""
+        digest = self._cred_hash(tok)
+        if digest in self._revoked_token_hashes:
+            return "TOKEN_REVOKED"
+        if digest in self._expired_token_hashes:
+            return "TOKEN_EXPIRED"
+        return "TOKEN_INVALID"
+
+    def _revoke_token(self, tok: str, *, now: float | None = None) -> bool:
+        now = self._clock() if now is None else now
+        record = self._tokens.pop(str(tok or ""), None)
+        self._token_keys.pop(str(tok or ""), None)
+        if record is None:
+            return False
+        self._revoked_token_hashes[self._cred_hash(tok)] = max(
+            record["expires_at"], now + self._session_ttl
+        )
+        return True
+
+    def _revoke_sessions_for_device(self, device_id: str, *, now: float | None = None) -> list[str]:
+        revoked = [
+            tok for tok, record in list(self._tokens.items())
+            if record.get("device_id") == device_id
+        ]
+        for tok in revoked:
+            self._revoke_token(tok, now=now)
+        return revoked
+
+    def _register_socket(self, tok: str, websocket: Any) -> None:
+        self._token_sockets.setdefault(tok, set()).add(websocket)
+
+    def _forget_socket(self, websocket: Any) -> None:
+        for tok, sockets in list(self._token_sockets.items()):
+            sockets.discard(websocket)
+            if not sockets:
+                del self._token_sockets[tok]
+
+    async def _close_token_sockets(self, tokens: list[str], *, code: int = 4001, reason: str = "Session revoked.") -> int:
+        closed = 0
+        for tok in tokens:
+            for ws in list(self._token_sockets.pop(tok, set())):
+                self._clients.discard(ws)
+                try:
+                    await ws.close(code=code, reason=reason)
+                    closed += 1
+                except Exception:
+                    pass
+        return closed
+
+    def list_paired_devices(self) -> list[dict]:
+        """Paired dashboard devices. Never includes tokens or session keys."""
+        self._prune()
+        devices = []
+        for record in self._device_sessions.values():
+            devices.append({
+                "device_id": record["device_id"],
+                "created_at": record["created_at"],
+                "expires_at": record["expires_at"],
+                "last_used_at": record["last_used_at"],
+                "active_sessions": sum(
+                    1 for t in self._tokens.values()
+                    if t.get("device_id") == record["device_id"]
+                ),
+            })
+        return sorted(devices, key=lambda d: d["created_at"])
+
+    async def revoke_device(self, device_id: str) -> dict | None:
+        """Revoke one paired device by public id. Returns counts, or None
+        if no such device (explicit DEVICE_NOT_FOUND at the HTTP layer)."""
+        self._prune()
+        target = str(device_id or "").strip()
+        match = next(
+            (tok for tok, r in self._device_sessions.items() if r["device_id"] == target),
+            None,
+        )
+        if match is None:
+            return None
+        record = self._device_sessions.pop(match)
+        now = self._clock()
+        self._revoked_device_hashes[self._cred_hash(match)] = max(
+            record["expires_at"], now + self._device_ttl
+        )
+        revoked_tokens = self._revoke_sessions_for_device(target, now=now)
+        closed = await self._close_token_sockets(revoked_tokens, reason="Device revoked.")
+        return {
+            "device_id": target,
+            "revoked_sessions": len(revoked_tokens),
+            "closed_sockets": closed,
+        }
+
+    async def revoke_all_devices(self) -> dict:
+        self._prune()
+        device_ids = [r["device_id"] for r in self._device_sessions.values()]
+        results = [await self.revoke_device(d) for d in device_ids]
+        return {
+            "revoked_devices": len([r for r in results if r]),
+            "revoked_sessions": sum(r["revoked_sessions"] for r in results if r),
+            "closed_sockets": sum(r["closed_sockets"] for r in results if r),
+        }
 
     async def _handle_live_speech_command(self, text_cmd: str, websocket: Any):
         """Processes recognized live speech, executes fast desktop actions, and returns live speech feedback."""
@@ -620,7 +831,7 @@ class DashboardServer:
     # ── one-time key management ───────────────────────────────────────────
 
     def new_key(self, expiry_secs: int = 600) -> str:
-        now = time.time()
+        now = self._clock()
         self._pending_keys = {k: v for k, v in self._pending_keys.items() if v > now}
         key = ''.join(secrets.choice(_KEY_CHARS) for _ in range(6))
         self._pending_keys[key] = now + expiry_secs
@@ -638,6 +849,8 @@ class DashboardServer:
         return self._aes_cache[session_key]
 
     def _decrypt(self, token: str, enc_b64: str) -> str | None:
+        if self._token_error(token):
+            return None
         sk = self._token_keys.get(token)
         if not sk:
             return None
@@ -669,6 +882,19 @@ class DashboardServer:
         self._history.append(msg)
         if len(self._history) > 300:
             self._history = self._history[-300:]
+        # Expired/revoked sessions stop receiving broadcasts even if
+        # their socket has not sent anything since expiry.
+        self._prune()
+        live_tokens = set(self._tokens)
+        for tok, sockets in list(self._token_sockets.items()):
+            if tok not in live_tokens:
+                for ws in list(sockets):
+                    self._clients.discard(ws)
+                    try:
+                        await ws.close(code=4001, reason="TOKEN_EXPIRED")
+                    except Exception:
+                        pass
+                self._token_sockets.pop(tok, None)
         dead: set[WebSocket] = set()
         for ws in list(self._clients):
             try:
@@ -676,15 +902,35 @@ class DashboardServer:
             except Exception:
                 dead.add(ws)
         self._clients -= dead
+        for ws in dead:
+            self._forget_socket(ws)
 
     # ── FastAPI app ───────────────────────────────────────────────────────
 
     def _build_app(self) -> "FastAPI":
         app = FastAPI(docs_url=None, redoc_url=None)
 
+        def _request_token(req: Request) -> str:
+            return req.headers.get("authorization", "").removeprefix("Bearer ").strip()
+
         def _auth(req: Request) -> bool:
-            tok = req.headers.get("authorization", "").removeprefix("Bearer ").strip()
-            return bool(tok) and tok in self._tokens
+            return not self._token_error(_request_token(req))
+
+        def _unauthorized(req: Request) -> JSONResponse:
+            return _unauthorized_token(_request_token(req))
+
+        def _unauthorized_token(tok: str) -> JSONResponse:
+            code = self._token_error(tok) or "TOKEN_INVALID"
+            messages = {
+                "AUTH_REQUIRED": "Authentication required.",
+                "TOKEN_INVALID": "Invalid session token. Log in again.",
+                "TOKEN_EXPIRED": "Session expired. Log in again.",
+                "TOKEN_REVOKED": "Session revoked. Log in again.",
+            }
+            return JSONResponse(
+                {"ok": False, "error": messages.get(code, "Unauthorized."), "error_code": code},
+                status_code=401,
+            )
 
         # serve CryptoJS from local cache, fallback to CDN redirect
         @app.get("/static/crypto.js")
@@ -717,27 +963,33 @@ class DashboardServer:
         async def login(req: Request):
             body    = await req.json()
             entered = str(body.get("pin", "")).strip().upper()
-            now     = time.time()
+            now     = self._clock()
+            self._prune(now)
             if entered in self._pending_keys and self._pending_keys[entered] > now:
                 del self._pending_keys[entered]          # one-time use
-                tok = secrets.token_urlsafe(32)
-                self._tokens.add(tok)
-                self._token_keys[tok] = entered
-                self._aes_key(entered)                   # pre-derive & cache
+                tok, record = self._issue_token(entered, source="pin")
                 if self._connect_callback:
                     self._connect_callback()
                 asyncio.create_task(self.broadcast(
                     {"type": "sys", "text": "Remote connection established."}
                 ))
                 # Bearer token in response body — no cookies needed (works on any browser/HTTP)
-                return JSONResponse({"ok": True, "token": tok})
-            return JSONResponse({"ok": False, "error": "Invalid or expired key"},
-                                status_code=401)
+                return JSONResponse({
+                    "ok": True, "token": tok,
+                    "expires_at": record["expires_at"],
+                    "expires_in": self._session_ttl,
+                })
+            return JSONResponse(
+                {"ok": False, "error": "Invalid or expired key",
+                 "error_code": "PAIRING_KEY_INVALID_OR_EXPIRED"},
+                status_code=401,
+            )
 
         @app.get("/auto-login")
         async def auto_login(key: str = ""):
             """QR code target — validates one-time key, creates session, redirects phone."""
-            now = time.time()
+            now = self._clock()
+            self._prune(now)
             if not key or key not in self._pending_keys or self._pending_keys[key] <= now:
                 return HTMLResponse("""<!DOCTYPE html>
 <html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width">
@@ -751,12 +1003,16 @@ class DashboardServer:
 </div></body></html>""")
 
             del self._pending_keys[key]
-            tok     = secrets.token_urlsafe(32)
             dev_tok = secrets.token_urlsafe(32)
-            self._tokens.add(tok)
-            self._token_keys[tok] = key
-            self._aes_key(key)
-            self._device_sessions[dev_tok] = {"session_key": key}
+            device_id = self._public_device_id(dev_tok)
+            self._device_sessions[dev_tok] = {
+                "session_key": key,
+                "device_id": device_id,
+                "created_at": now,
+                "expires_at": now + self._device_ttl,
+                "last_used_at": now,
+            }
+            tok, _record = self._issue_token(key, source="qr", device_id=device_id)
 
             if self._connect_callback:
                 self._connect_callback()
@@ -783,39 +1039,99 @@ class DashboardServer:
 
         @app.post("/api/device-login")
         async def device_login_ep(req: Request):
-            """Return a fresh auth token for a previously paired device token."""
+            """Return a fresh auth token for a previously paired device token.
+
+            Expired and revoked device tokens fail explicitly so the
+            client can drop the stored token and ask for a fresh QR/PIN
+            pairing instead of retrying forever.
+            """
             try:
                 body = await req.json()
             except Exception:
-                return JSONResponse({"ok": False}, status_code=400)
-            dev_tok = (body.get("device_token") or "").strip()
-            if not dev_tok or dev_tok not in self._device_sessions:
-                return JSONResponse({"ok": False}, status_code=401)
-            session_key = self._device_sessions[dev_tok]["session_key"]
-            tok = secrets.token_urlsafe(32)
-            self._tokens.add(tok)
-            self._token_keys[tok] = session_key
-            self._aes_key(session_key)
+                return JSONResponse(
+                    {"ok": False, "error": "Invalid JSON body.", "error_code": "INVALID_BODY"},
+                    status_code=400,
+                )
+            dev_tok = str(body.get("device_token") or "").strip()
+            self._prune()
+            record = self._device_sessions.get(dev_tok)
+            if record is None:
+                digest = self._cred_hash(dev_tok)
+                if dev_tok and digest in self._revoked_device_hashes:
+                    code, message = "DEVICE_REVOKED", "This device has been revoked. Pair again with a new QR code or PIN."
+                elif dev_tok and digest in self._expired_device_hashes:
+                    code, message = "DEVICE_TOKEN_EXPIRED", "This device pairing has expired. Pair again with a new QR code or PIN."
+                else:
+                    code, message = "DEVICE_TOKEN_INVALID", "Unknown device token. Pair again with a new QR code or PIN."
+                return JSONResponse(
+                    {"ok": False, "error": message, "error_code": code},
+                    status_code=401,
+                )
+            record["last_used_at"] = self._clock()
+            session_key = record["session_key"]
+            tok, token_record = self._issue_token(
+                session_key, source="device", device_id=record["device_id"]
+            )
             if self._connect_callback:
                 self._connect_callback()
             asyncio.create_task(self.broadcast(
                 {"type": "sys", "text": "Known device reconnected automatically."}
             ))
-            return JSONResponse({"ok": True, "token": tok, "key": session_key})
+            return JSONResponse({
+                "ok": True, "token": tok, "key": session_key,
+                "device_id": record["device_id"],
+                "expires_at": token_record["expires_at"],
+                "expires_in": self._session_ttl,
+                "device_expires_at": record["expires_at"],
+            })
+
+        @app.get("/api/devices")
+        async def list_devices(req: Request):
+            """Paired dashboard devices (ids/expiry only, never tokens)."""
+            if not _auth(req):
+                return _unauthorized(req)
+            return JSONResponse({"ok": True, "devices": self.list_paired_devices()})
+
+        @app.post("/api/devices/{device_id}/revoke")
+        async def revoke_one_device(device_id: str, req: Request):
+            """Revoke one paired device, its live sessions, and its sockets."""
+            if not _auth(req):
+                return _unauthorized(req)
+            result = await self.revoke_device(device_id)
+            if result is None:
+                return JSONResponse(
+                    {"ok": False, "error": "Device not found.", "error_code": "DEVICE_NOT_FOUND"},
+                    status_code=404,
+                )
+            return JSONResponse({"ok": True, **result})
 
         @app.post("/api/revoke-devices")
         async def revoke_devices(req: Request):
-            """Invalidate all persistent device tokens (admin action)."""
+            """Revoke every paired device, its live sessions, and sockets.
+
+            Note: if the caller's own session came from a paired device it
+            is revoked too -- that is the point of the action.
+            """
             if not _auth(req):
-                return JSONResponse({"error": "Unauthorized"}, status_code=401)
-            count = len(self._device_sessions)
-            self._device_sessions.clear()
-            return JSONResponse({"ok": True, "revoked": count})
+                return _unauthorized(req)
+            result = await self.revoke_all_devices()
+            return JSONResponse({"ok": True, "revoked": result["revoked_devices"], **result})
+
+        @app.post("/api/logout")
+        async def logout(req: Request):
+            """Revoke the caller's own session token (device pairing, if
+            any, is left intact; use the device revoke endpoints for that)."""
+            if not _auth(req):
+                return _unauthorized(req)
+            tok = _request_token(req)
+            self._revoke_token(tok)
+            await self._close_token_sockets([tok], reason="Logged out.")
+            return JSONResponse({"ok": True})
 
         @app.post("/api/command")
         async def command(req: Request):
             if not _auth(req):
-                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+                return _unauthorized(req)
             body  = await req.json()
             token = req.headers.get("authorization", "").removeprefix("Bearer ").strip()
             enc   = body.get("enc", "")
@@ -834,7 +1150,7 @@ class DashboardServer:
         @app.post("/api/wake")
         async def wake_ep(req: Request):
             if not _auth(req):
-                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+                return _unauthorized(req)
             if self._wake_callback:
                 self._wake_callback()
             return JSONResponse({"ok": True})
@@ -842,7 +1158,7 @@ class DashboardServer:
         @app.post("/api/action")
         async def remote_action_ep(req: Request):
             if not _auth(req):
-                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+                return _unauthorized(req)
             body = await req.json()
             act_type = body.get("type", "")
             action = body.get("action", "")
@@ -895,16 +1211,23 @@ class DashboardServer:
         @app.websocket("/ws/phone-audio")
         async def phone_audio_ws(websocket: WebSocket, token: str = ""):
             tok = token.strip()
-            if not tok or tok not in self._tokens:
-                await websocket.close(code=4001)
+            error = self._token_error(tok)
+            if error:
+                await websocket.close(code=4001, reason=error)
                 return
             await websocket.accept()
+            self._register_socket(tok, websocket)
             asyncio.create_task(self.broadcast(
                 {"type": "sys", "text": "Phone microphone live."}
             ))
             try:
                 while True:
                     data = await websocket.receive_bytes()
+                    # Expiry/revocation mid-stream cuts the socket.
+                    error = self._token_error(tok)
+                    if error:
+                        await websocket.close(code=4001, reason=error)
+                        break
                     try:
                         self._phone_audio_queue.put_nowait(
                             {"data": data, "mime_type": "audio/pcm"}
@@ -914,6 +1237,7 @@ class DashboardServer:
             except WebSocketDisconnect:
                 pass
             finally:
+                self._forget_socket(websocket)
                 asyncio.create_task(self.broadcast(
                     {"type": "sys", "text": "Phone microphone stopped."}
                 ))
@@ -925,10 +1249,12 @@ class DashboardServer:
             # feeds the voice engine and can trigger desktop commands, so it
             # must never accept unauthenticated LAN clients.
             tok = token.strip()
-            if not tok or tok not in self._tokens:
-                await websocket.close(code=4001)
+            error = self._token_error(tok)
+            if error:
+                await websocket.close(code=4001, reason=error)
                 return
             await websocket.accept()
+            self._register_socket(tok, websocket)
             from core.live_voice_engine import LiveVoiceEngine
             engine = LiveVoiceEngine.get_instance()
             engine.register_ws_client(websocket)
@@ -950,6 +1276,14 @@ class DashboardServer:
             try:
                 while True:
                     msg = await websocket.receive()
+                    error = self._token_error(tok)
+                    if error:
+                        await websocket.send_text(json.dumps({
+                            "type": "error", "error_code": error,
+                            "error": "Session expired or revoked. Log in again.",
+                        }))
+                        await websocket.close(code=4001, reason=error)
+                        break
                     if "bytes" in msg and msg["bytes"]:
                         engine.feed_pcm_audio(msg["bytes"], source="browser_ws")
                     elif "text" in msg and msg["text"]:
@@ -972,6 +1306,7 @@ class DashboardServer:
             except Exception as e:
                 print(f"[Dashboard] Live Voice WS error: {e}")
             finally:
+                self._forget_socket(websocket)
                 engine.unregister_ws_client(websocket)
 
         # ── File sharing ──────────────────────────────────────────────────────
@@ -985,7 +1320,7 @@ class DashboardServer:
             @app.post("/api/upload")
             async def upload_file(req: Request, file: UploadFile = FastAPIFile(...)):
                 if not _auth(req):
-                    return JSONResponse({"error": "Unauthorized"}, status_code=401)
+                    return _unauthorized(req)
 
                 safe = _safe_filename(file.filename or "upload")
                 dest = self._uploads_dir / safe
@@ -1037,7 +1372,7 @@ class DashboardServer:
         @app.get("/api/files")
         async def list_files(req: Request):
             if not _auth(req):
-                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+                return _unauthorized(req)
             files = []
             try:
                 for f in sorted(
@@ -1054,8 +1389,8 @@ class DashboardServer:
         async def download_file(filename: str, token: str = ""):
             # Auth via query param — browser <a download> can't send custom headers
             tok = token.strip()
-            if not tok or tok not in self._tokens:
-                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            if self._token_error(tok):
+                return _unauthorized_token(tok)
             safe = re.sub(r'[/\\]', '', filename)
             path = self._uploads_dir / safe
             if not path.exists() or not path.is_file():
@@ -1074,11 +1409,13 @@ class DashboardServer:
         @app.websocket("/ws")
         async def ws_ep(websocket: WebSocket, token: str = ""):
             tok = token.strip()
-            if not tok or tok not in self._tokens:
-                await websocket.close(code=4001)
+            error = self._token_error(tok)
+            if error:
+                await websocket.close(code=4001, reason=error)
                 return
             await websocket.accept()
             self._clients.add(websocket)
+            self._register_socket(tok, websocket)
             for entry in self._history[-50:]:
                 try:
                     await websocket.send_json(entry)
@@ -1087,6 +1424,20 @@ class DashboardServer:
             try:
                 while True:
                     data = await websocket.receive_json()
+                    # Re-validate on every message: a token that expired
+                    # or was revoked after connect must not keep driving
+                    # the desktop through this socket.
+                    error = self._token_error(tok)
+                    if error:
+                        try:
+                            await websocket.send_json({
+                                "type": "error", "error_code": error,
+                                "error": "Session expired or revoked. Log in again.",
+                            })
+                        except Exception:
+                            pass
+                        await websocket.close(code=4001, reason=error)
+                        break
                     msg_type = data.get("type")
                     if msg_type == "command":
                         enc = data.get("enc", "")
@@ -1172,6 +1523,7 @@ class DashboardServer:
                 pass
             finally:
                 self._clients.discard(websocket)
+                self._forget_socket(websocket)
 
         return app
 

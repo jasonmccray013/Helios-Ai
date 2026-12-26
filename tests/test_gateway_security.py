@@ -113,7 +113,8 @@ def test_reconnect_race_old_socket_cannot_evict_new():
 def test_router_send_failure_is_device_offline(tmp_path: Path):
     async def run():
         manager = DeviceManager(tmp_path / "devices.json")
-        record = DeviceRecord(device_id="android_1", name="Phone", platform="android", online=True)
+        record = DeviceRecord(device_id="android_1", name="Phone", platform="android", online=True,
+                              expires_at="2999-01-01T00:00:00+00:00")
         manager._devices[record.device_id] = record
         manager.save()
         hub = ConnectionHub()

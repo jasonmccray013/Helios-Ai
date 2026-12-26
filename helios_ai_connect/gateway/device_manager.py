@@ -9,13 +9,25 @@ from pathlib import Path
 from typing import Any
 
 from .authentication import generate_device_id, generate_device_secret, hash_secret, constant_time_equals
-from .models import DeviceRecord
+from .models import DeviceRecord, iso_after, parse_iso
 from .protocol import now_iso
 
 
+#: Default lifetime of a paired-device credential: 90 days from pairing
+#: (or from the legacy backfill below), after which the device must
+#: re-pair. Configurable via ``device_ttl_seconds`` in the gateway config.
+DEFAULT_DEVICE_TTL_SECONDS = 90 * 24 * 3600
+
+
 class DeviceManager:
-    def __init__(self, registry_path: Path):
+    def __init__(self, registry_path: Path, *, device_ttl_seconds: int = DEFAULT_DEVICE_TTL_SECONDS):
         self.registry_path = Path(registry_path)
+        # A non-positive TTL would expire every device instantly; treat it
+        # as "use the default" rather than silently disabling expiry.
+        self.device_ttl_seconds = (
+            int(device_ttl_seconds) if int(device_ttl_seconds or 0) > 0
+            else DEFAULT_DEVICE_TTL_SECONDS
+        )
         self.registry_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self._devices: dict[str, DeviceRecord] = {}
@@ -47,6 +59,7 @@ class DeviceManager:
                 self._devices = {}
                 return
             self._devices = {}
+            backfilled = False
             for device_id, item in devices.items():
                 if not isinstance(item, dict):
                     continue
@@ -55,7 +68,21 @@ class DeviceManager:
                 # from a previous run must not survive a restart.
                 record.online = False
                 record.connection_id = ""
+                if parse_iso(record.expires_at) is None:
+                    # Legacy record paired before expiry existed: give it
+                    # a bounded lifetime from its pairing time (or from
+                    # now when that is unknown) instead of a secret that
+                    # never expires. A device paired long ago may already
+                    # be past this and will get DEVICE_EXPIRED, then
+                    # re-pair -- that is the intended fail-closed outcome.
+                    paired = parse_iso(record.paired_at)
+                    record.expires_at = iso_after(
+                        self.device_ttl_seconds, start=paired
+                    ) if paired else iso_after(self.device_ttl_seconds)
+                    backfilled = True
                 self._devices[device_id] = record
+            if backfilled:
+                self.save()
 
     def save(self) -> None:
         with self._lock:
@@ -90,16 +117,32 @@ class DeviceManager:
             return record
 
     def revoke(self, device_id: str) -> bool:
+        """Revoke a paired device. Idempotent; enforced on every auth and
+        command route, and the gateway closes any live socket. The secret
+        hash is kept so the legitimate holder gets an explicit
+        DEVICE_REVOKED instead of an ambiguous auth failure."""
         with self._lock:
             record = self._devices.get(str(device_id))
             if record is None:
                 return False
-            record.revoked = True
+            if not record.revoked:
+                record.revoked = True
+                record.revoked_at = now_iso()
             record.online = False
             record.connection_id = ""
             record.last_seen = now_iso()
             self.save()
             return True
+
+    def access_error(self, record: DeviceRecord | None) -> str:
+        """Explicit error code if this record may not act, else ''."""
+        if record is None:
+            return "DEVICE_NOT_FOUND"
+        if record.revoked:
+            return "DEVICE_REVOKED"
+        if parse_iso(record.expires_at) is None or record.is_expired():
+            return "DEVICE_EXPIRED"
+        return ""
 
     def create_from_pairing(
         self,
@@ -132,6 +175,7 @@ class DeviceManager:
                 capabilities=list(capabilities or []),
                 permissions=list(permissions or []),
                 paired_at=now_iso(),
+                expires_at=iso_after(self.device_ttl_seconds),
                 secret_hash=hash_secret(secret),
                 revoked=False,
                 identity_fingerprint=hash_secret(f"{name}:{platform}:{os_version}:{secret}")[:16],
@@ -141,19 +185,39 @@ class DeviceManager:
             self.save()
             return record, secret
 
-    def authenticate(self, device_id: str, secret: str, *, ip: str = "", connection_id: str = "") -> DeviceRecord | None:
+    def authenticate_with_status(
+        self, device_id: str, secret: str, *, ip: str = "", connection_id: str = ""
+    ) -> tuple[DeviceRecord | None, str]:
+        """Authenticate, returning (record, '') or (None, error_code).
+
+        Revoked/expired are only revealed after the secret matches, so an
+        unauthenticated caller cannot probe which device ids exist or
+        what state they are in: a wrong secret is always AUTH_FAILED.
+        """
         with self._lock:
             record = self._devices.get(str(device_id))
-            if record is None or record.revoked:
-                return None
-            if not constant_time_equals(record.secret_hash, hash_secret(secret)):
-                return None
+            if record is None or not record.secret_hash or not constant_time_equals(
+                record.secret_hash, hash_secret(secret or "")
+            ):
+                return None, "AUTH_FAILED"
+            error = self.access_error(record)
+            if error:
+                record.online = False
+                record.connection_id = ""
+                self.save()
+                return None, error
             record.online = True
             record.last_seen = now_iso()
             record.ip = ip or record.ip
             record.connection_id = connection_id or record.connection_id
             self.save()
-            return record
+            return record, ""
+
+    def authenticate(self, device_id: str, secret: str, *, ip: str = "", connection_id: str = "") -> DeviceRecord | None:
+        record, _error = self.authenticate_with_status(
+            device_id, secret, ip=ip, connection_id=connection_id
+        )
+        return record
 
     def mark_offline(self, device_id: str) -> None:
         with self._lock:
@@ -171,7 +235,7 @@ class DeviceManager:
             if record is None:
                 return
             record.last_seen = now_iso()
-            record.online = True
+            record.online = not self.access_error(record)
             if ip:
                 record.ip = ip
             self.save()

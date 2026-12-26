@@ -24,11 +24,11 @@ class HeliosAiAccessibilityService : AccessibilityService() {
         Companion.instance = this
     }
     
-    fun unlockPhone(pin: String): Boolean {
-        // Not implemented: never report a false unlock success.
-        AgentStateStore.addLog("Unlock requested but not implemented.")
-        return false
-    }
+    // NOTE: there is intentionally no unlockPhone() here. Remote unlock
+    // would mean typing a stored/replayed lock-screen PIN through this
+    // accessibility service, weakening the lock screen; Android offers
+    // no legitimate API to dismiss a secure lock screen. The command
+    // handler refuses unlock_phone with NOT_IMPLEMENTED.
 
     fun dumpUiTree(): Map<String, Any> {
         val root = rootInActiveWindow

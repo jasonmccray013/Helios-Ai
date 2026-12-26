@@ -79,7 +79,6 @@ object HeliosAiConnectCapabilities {
         "open_url",
         "volume_get",
         "volume_set",
-        "unlock_phone",
         "file_list",
         "file_read",
         "file_write",

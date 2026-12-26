@@ -100,6 +100,9 @@ class HeliosAiConnectService:
     def route_command(self, target: str, action: str, parameters: dict[str, Any] | None = None) -> dict[str, Any]:
         return asyncio.run(self.gateway.route_command(target, action, parameters or {}))
 
+    async def revoke_device(self, target: str) -> dict[str, Any]:
+        return await self.gateway.revoke_device(target)
+
     async def disconnect_device(self, target: str, *, reason: str = "Disconnected by Helios-Ai") -> dict[str, Any]:
         return await self.gateway.disconnect_device(target, reason=reason)
 

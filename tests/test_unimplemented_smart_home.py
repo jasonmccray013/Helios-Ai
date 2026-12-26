@@ -53,5 +53,6 @@ def test_unimplemented_platform_cards_are_disabled(monkeypatch):
         assert any(label.text() == "Not implemented yet" for label in cards[key].findChildren(QLabel))
     assert cards["atomberg"].isEnabled()
     assert cards["kasa"].isEnabled()
+    assert cards["home_assistant"].isEnabled()
     dialog.close()
     assert app is not None

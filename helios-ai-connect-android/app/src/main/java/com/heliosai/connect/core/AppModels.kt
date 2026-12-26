@@ -133,6 +133,12 @@ object HeliosAiProtocol {
     const val PING = "ping"
     const val PONG = "pong"
     const val CHAT_MESSAGE = "chat_message"
+    // Phone -> desktop sync (consent-gated; see sync/SyncEngine.kt).
+    const val SMS_RECEIVED = "sms_received"
+    const val LOCATION_UPDATE = "location_update"
+    const val CALL_SCREENED = "call_screened"
+    // Desktop -> phone acknowledgement for the three sync types above.
+    const val SYNC_ACK = "sync_ack"
 
     fun envelope(type: String, payload: JSONObject = JSONObject(), requestId: String = UUID.randomUUID().toString().replace("-", "")): JSONObject {
         return JSONObject()

@@ -611,6 +611,9 @@ private fun ConnectedScreen(
         UpdateCard()
         Spacer(Modifier.height(16.dp))
 
+        SyncSettingsCard()
+        Spacer(Modifier.height(16.dp))
+
         Button(onClick = onDisconnect, modifier = Modifier.fillMaxWidth()) { Text("Disconnect") }
         Spacer(Modifier.height(12.dp))
         OutlinedButton(

@@ -675,9 +675,20 @@
     }
 
     function _authHeader() { return { 'Authorization': `Bearer ${_authToken}`, 'Content-Type': 'application/json' }; }
+    function _sessionEnded() {
+      // Session expired or was revoked server-side. Drop the dead
+      // session token and let /login re-mint one from the paired-device
+      // token if that is still valid.
+      sessionStorage.removeItem('helios-ai_token');
+      sessionStorage.removeItem('helios-ai_key');
+      location.replace('/login');
+    }
     function _authFetch(url, opts = {}) {
       opts.headers = Object.assign({}, opts.headers, _authHeader());
-      return fetch(url, opts);
+      return fetch(url, opts).then((r) => {
+        if (r.status === 401) _sessionEnded();
+        return r;
+      });
     }
 
     // Fixed AES Salt matching server.py
@@ -757,8 +768,11 @@
           if (reconnectTimer) { clearInterval(reconnectTimer); reconnectTimer = null; }
         };
 
-        ws.onclose = () => {
+        ws.onclose = (event) => {
           updateStatus('offline', 'Disconnected');
+          // 4001 = session expired/revoked: reconnecting with the same
+          // token would loop forever, so go back through /login.
+          if (event.code === 4001) { _sessionEnded(); return; }
           scheduleReconnect();
         };
 
@@ -770,6 +784,7 @@
         ws.onmessage = (e) => {
           try {
             const m = JSON.parse(e.data);
+            if (m.type === 'error' && m.error_code) { _sessionEnded(); return; }
             if (m.type === 'log') appendChat(m.speaker || 'Helios-Ai', m.text);
             else if (m.type === 'sys') appendSys(m.text);
             else if (m.type === 'file_received') {

@@ -79,7 +79,6 @@ ANDROID_ACTION_PARAMETERS = {
     "open_url": ["url"],
     "volume_get": [],
     "volume_set": ["value"],
-    "unlock_phone": ["pin"],
     "file_list": [],
     "file_read": ["path"],
     "file_write": ["path"],
@@ -241,6 +240,15 @@ def connect_execute(parameters: dict[str, Any] | None = None, player=None, speak
         return _fail("A target device is required.", "MISSING_PARAMETERS", action="connect_execute")
     if not action:
         return _fail("An action name is required.", "MISSING_PARAMETERS", device=target, action="connect_execute")
+    if action == "unlock_phone":
+        # Deliberately not implemented (see actions/unlock_device.py):
+        # refused here so no PIN is ever read, stored, or sent.
+        return _fail(
+            "Remote phone unlock is not implemented: it would require "
+            "storing and replaying the lock-screen PIN, which weakens "
+            "device security. Unlock the phone on the phone.",
+            "NOT_IMPLEMENTED", device=target, action=action,
+        )
     if action not in ANDROID_ACTION_PARAMETERS:
         return _fail(f"Unsupported action: {action}", "UNKNOWN_COMMAND", device=target, action=action)
 

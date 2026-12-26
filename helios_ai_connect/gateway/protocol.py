@@ -22,6 +22,14 @@ class ProtocolTypes:
     FILE_TRANSFER = "file_transfer"
     SCREEN_CAPTURE = "screen_capture"
     CHAT_MESSAGE = "chat_message"
+    # Phone -> desktop sync (consent-gated on the phone; authenticated only).
+    SMS_RECEIVED = "sms_received"
+    LOCATION_UPDATE = "location_update"
+    CALL_SCREENED = "call_screened"
+    # Desktop -> phone acknowledgement for the three sync types above.
+    # The phone keeps the item in its outbox until this arrives, so a
+    # dropped connection never looks like a successful sync.
+    SYNC_ACK = "sync_ack"
 
 
 def now_iso() -> str:

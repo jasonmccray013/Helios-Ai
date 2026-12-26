@@ -71,4 +71,5 @@ def test_nsd_service_name_and_legacy_migration(tmp_path):
 def test_dashboard_live_voice_requires_token():
     src = open(os.path.join(os.path.dirname(__file__), "..", "dashboard", "server.py")).read()
     idx = src.index('"/ws/live-voice"')
-    assert "tok not in self._tokens" in src[idx:idx+600]
+    # Session tokens are expiry/revocation-checked, not just present.
+    assert "self._token_error(tok)" in src[idx:idx+600]
