@@ -83,7 +83,7 @@ def _call_gemini_json(prompt: str, system_instruction: str) -> Optional[dict]:
     return None
 
 
-def generate_presentation_from_prompt(user_prompt: str, player=None, speak: Optional[Callable[[str], None]] = None) -> str:
+def generate_presentation_from_prompt(user_prompt: str, player=None, speak: Optional[Callable[[str], None]] = None, auto_open: bool = True, output_path: Optional[str] = None) -> str:
     """Creates a PowerPoint presentation (.pptx) from a natural language prompt."""
     if speak:
         speak("Designing your presentation slides, sir...")
@@ -101,7 +101,7 @@ def generate_presentation_from_prompt(user_prompt: str, player=None, speak: Opti
         '      "title": "Slide Title",\n'
         '      "kicker": "ALL CAPS SECTION",\n'
         '      "bullets": ["Detailed bullet point 1", "Detailed bullet point 2", "Detailed bullet point 3"],\n'
-        '      "notes": "Speaker notes or visual callout",\n'
+        '      "notes": "Speaker notes (presenter view only, not shown on the slide)",\n'
         '      "status": "Ready",\n'
         '      "focus": "Strategy",\n'
         '      "type": "Overview"\n'
@@ -156,13 +156,14 @@ def generate_presentation_from_prompt(user_prompt: str, player=None, speak: Opti
         "subtitle": subtitle,
         "theme": theme,
         "slides": slides,
-        "auto_open": True
+        "output_path": output_path,
+        "auto_open": auto_open
     }, player=player)
 
     return result
 
 
-def generate_spreadsheet_from_prompt(user_prompt: str, player=None, speak: Optional[Callable[[str], None]] = None) -> str:
+def generate_spreadsheet_from_prompt(user_prompt: str, player=None, speak: Optional[Callable[[str], None]] = None, auto_open: bool = True, output_path: Optional[str] = None) -> str:
     """Creates an Excel workbook (.xlsx) from a natural language prompt."""
     if speak:
         speak("Building your spreadsheet workbook, sir...")
@@ -170,7 +171,10 @@ def generate_spreadsheet_from_prompt(user_prompt: str, player=None, speak: Optio
     system_instruction = (
         "You are an expert financial and data analyst. "
         "Create a professional, structured Excel workbook for the user's request. "
-        "Include relevant column headers, realistic sample data rows, and calculated formulas (e.g. '=SUM(B2:B5)'). "
+        "Include relevant column headers, realistic sample data rows, and calculated formulas. "
+        "Row layout: the sheet title occupies row 1, row 2 is blank, headers are row 3, and the "
+        "first data row is row 4, so a formula in the first data row must reference row 4 "
+        "(e.g. '=B4-C4', totals like '=SUM(B4:B8)'). Never reference the header row. "
         "Return ONLY a valid JSON object matching this exact schema:\n"
         "{\n"
         '  "title": "Workbook Title",\n'
@@ -180,8 +184,8 @@ def generate_spreadsheet_from_prompt(user_prompt: str, player=None, speak: Optio
         '      "title": "Worksheet Header Title",\n'
         '      "headers": ["Col1", "Col2", "Col3", "Col4"],\n'
         '      "rows": [\n'
-        '        ["Item 1", 100, 200, "=B2+C2"],\n'
-        '        ["Item 2", 150, 250, "=B3+C3"]\n'
+        '        ["Item 1", 100, 200, "=B4+C4"],\n'
+        '        ["Item 2", 150, 250, "=B5+C5"]\n'
         "      ]\n"
         "    }\n"
         "  ]\n"
@@ -201,11 +205,11 @@ def generate_spreadsheet_from_prompt(user_prompt: str, player=None, speak: Optio
                 "title": f"{clean_title} - Master Tracker",
                 "headers": ["Item / Category", "Q1 Planned", "Q1 Actual", "Variance", "Status"],
                 "rows": [
-                    ["Operations", 5000, 4800, "=B3-C3", "On Track"],
-                    ["Marketing", 3000, 3200, "=B4-C4", "Under Review"],
-                    ["Technology & AI", 4000, 3900, "=B5-C5", "On Track"],
-                    ["Administration", 1500, 1450, "=B6-C6", "On Track"],
-                    ["Contingency", 1000, 500, "=B7-C7", "Surplus"]
+                    ["Operations", 5000, 4800, "=B4-C4", "On Track"],
+                    ["Marketing", 3000, 3200, "=B5-C5", "Under Review"],
+                    ["Technology & AI", 4000, 3900, "=B6-C6", "On Track"],
+                    ["Administration", 1500, 1450, "=B7-C7", "On Track"],
+                    ["Contingency", 1000, 500, "=B8-C8", "Surplus"]
                 ]
             }]
         }
@@ -216,7 +220,8 @@ def generate_spreadsheet_from_prompt(user_prompt: str, player=None, speak: Optio
     result = create_spreadsheet({
         "title": title,
         "worksheets": worksheets,
-        "auto_open": True
+        "output_path": output_path,
+        "auto_open": auto_open
     }, player=player)
 
     return result

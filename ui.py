@@ -70,6 +70,7 @@ from core.execution_trace import build_step_model
 from core.voice_spectrum import STATE_COLORS, pcm_frame_to_bins, state_color, state_rgb
 from workspace_store import store as workspace_store
 from core.identity import identity
+from core.boot_progress import BOOT_STEPS, BootProgress
 from sound_manager import sound_mgr
 
 def _base_dir() -> Path:
@@ -8258,9 +8259,19 @@ class ScanningOverlay(QWidget):
 
 
 class BootSequenceOverlay(QWidget):
+    """Boot splash driven by real startup progress (core.boot_progress).
+
+    The particle/text animation is decoration with a minimum duration;
+    the progress bar, step list, and finish condition come from the
+    tracker. The overlay does not finish while steps are pending or
+    running -- Esc dismisses it manually -- and a failed step is shown
+    as failed, never as success.
+    """
+
     finished = pyqtSignal()
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, progress: BootProgress | None = None):
+        self._progress = progress if progress is not None else BootProgress()
         super().__init__(parent)
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -8317,21 +8328,47 @@ class BootSequenceOverlay(QWidget):
         self._tmr.start(16)
 
     def add_step(self, text: str):
-        pass
+        self._progress.add_step(text)
+        self.update()
 
-    def set_step_status(self, text: str, status: str):
-        pass
+    def set_step_status(self, text: str, status: str, detail: str = ""):
+        self._progress.set_status(text, status, detail)
+        self.update()
+        self._maybe_finish()
 
-    def set_progress(self, percent: int, tip: str | None = None):
-        pass
+    def set_progress(self, percent: int | None = None, tip: str | None = None):
+        # ``percent`` is accepted for call-site compatibility but ignored:
+        # percent is derived from real step transitions in the tracker,
+        # never from a caller-supplied number.
+        if tip:
+            self._progress.set_tip(tip)
+        self.update()
+        self._maybe_finish()
+
+    def snapshot(self) -> dict:
+        return self._progress.snapshot()
+
+    def _maybe_finish(self):
+        if self._boot_finished:
+            return
+        snap = self._progress.snapshot()
+        if self._time >= self._total_duration and (snap["total"] == 0 or snap["complete"]):
+            self._finish()
+
+    def _finish(self):
+        if self._boot_finished:
+            return
+        self._tmr.stop()
+        self._boot_finished = True
+        self.hide()
+        self.close()
+        self.finished.emit()
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_Escape:
-            self._tmr.stop()
-            self._boot_finished = True
-            self.hide()
-            self.close()
-            self.finished.emit()
+            # Manual dismissal: startup may still be running; the
+            # launcher keeps showing real progress afterwards.
+            self._finish()
 
     def _tick(self):
         self._time += self._dt
@@ -8401,13 +8438,7 @@ class BootSequenceOverlay(QWidget):
                 s['alpha'] *= 0.92
 
         self.update()
-
-        if self._time >= self._total_duration:
-            self._tmr.stop()
-            self._boot_finished = True
-            self.hide()
-            self.close()
-            self.finished.emit()
+        self._maybe_finish()
 
     def paintEvent(self, event):
         try:
@@ -8424,9 +8455,14 @@ class BootSequenceOverlay(QWidget):
 
             # DO NOT DRAW BACKGROUND FILL: Purely transparent!
 
-            # Transition out alpha (Phase 5: 3.2s to 3.6s)
+            # Transition out alpha (Phase 5: 3.2s to 3.6s) -- but only
+            # once startup is actually complete. While steps are still
+            # pending/running the overlay stays fully visible showing
+            # real progress instead of fading on a timer.
+            _snap = self._progress.snapshot()
+            _startup_done = _snap["total"] == 0 or _snap["complete"]
             global_alpha = 1.0
-            if self._time >= 3.2:
+            if self._time >= 3.2 and _startup_done:
                 exit_t = min(1.0, (self._time - 3.2) / 0.4)
                 global_alpha = max(0.0, 1.0 - exit_t)
 
@@ -8583,6 +8619,76 @@ class BootSequenceOverlay(QWidget):
                 painter.drawText(QRectF(-badge_w / 2.0 + 130, -badge_h / 2.0, 115, badge_h), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, "HELIOS-AI")
 
                 painter.restore()
+
+            # -------------------------------------------------------------
+            # 5. REAL STARTUP PROGRESS (core.boot_progress snapshot)
+            # -------------------------------------------------------------
+            if self._time >= 1.35 and _snap["total"]:
+                panel_w = 560.0
+                row_h = 22.0
+                panel_h = 64.0 + row_h * len(_snap["steps"]) + 18.0
+                panel_x = cx - panel_w / 2.0
+                panel_y = cy + 105.0
+                painter.setPen(QPen(QColor(0, 240, 255, int(90 * global_alpha)), 1.0))
+                painter.setBrush(QColor(4, 12, 22, int(205 * global_alpha)))
+                painter.drawRoundedRect(QRectF(panel_x, panel_y, panel_w, panel_h), 14.0, 14.0)
+
+                # Bar: width from derived percent only.
+                bar_x, bar_y, bar_w, bar_h = panel_x + 24, panel_y + 20, panel_w - 48, 10.0
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor(255, 255, 255, int(36 * global_alpha)))
+                painter.drawRoundedRect(QRectF(bar_x, bar_y, bar_w, bar_h), 5.0, 5.0)
+                fill_w = bar_w * (_snap["percent"] / 100.0)
+                if fill_w > 0:
+                    bar_color = QColor(255, 85, 85) if _snap["failed"] else QColor(0, 240, 255)
+                    bar_color.setAlpha(int(235 * global_alpha))
+                    painter.setBrush(bar_color)
+                    painter.drawRoundedRect(QRectF(bar_x, bar_y, fill_w, bar_h), 5.0, 5.0)
+
+                painter.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
+                painter.setPen(QColor(220, 240, 255, int(240 * global_alpha)))
+                status_text = (
+                    f"{_snap['percent']}%  -  {_snap['tip'] or _snap['current']}"
+                    f"  ({_snap['elapsed_seconds']:.0f}s)"
+                )
+                if not _snap["complete"]:
+                    status_text += "   [Esc to dismiss]"
+                painter.drawText(
+                    QRectF(bar_x, bar_y + 14, bar_w, 20),
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                    status_text,
+                )
+
+                status_colors = {
+                    "done": QColor(53, 255, 117),
+                    "running": QColor(0, 240, 255),
+                    "failed": QColor(255, 85, 85),
+                    "skipped": QColor(255, 190, 80),
+                    "pending": QColor(140, 155, 175),
+                }
+                painter.setFont(QFont("Segoe UI", 9))
+                for i, step in enumerate(_snap["steps"]):
+                    row_y = panel_y + 62 + i * row_h
+                    color = status_colors.get(step["status"], QColor(255, 255, 255))
+                    color.setAlpha(int(235 * global_alpha))
+                    painter.setPen(Qt.PenStyle.NoPen)
+                    painter.setBrush(color)
+                    painter.drawEllipse(QPointF(bar_x + 5, row_y + 9), 4.0, 4.0)
+                    painter.setPen(QColor(225, 235, 245, int(235 * global_alpha)))
+                    label = step["name"]
+                    if step["detail"]:
+                        label += f" - {step['detail']}"
+                    painter.drawText(
+                        QRectF(bar_x + 18, row_y, bar_w - 110, 18),
+                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                        label,
+                    )
+                    painter.setPen(color)
+                    painter.drawText(
+                        QRectF(bar_x + bar_w - 90, row_y, 90, 18),
+                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                        step["status"].upper(),
+                    )
 
             painter.end()
         except Exception as e:
@@ -15128,15 +15234,17 @@ class _ConnectDeviceCard(QFrame):
         self._rename_btn = QPushButton("Rename")
         self._disconnect_btn = QPushButton("Disconnect")
         self._forget_btn = QPushButton("Remove")
-        self._pin_btn = QPushButton("Set PIN")
+        # Revoke (not "Set PIN": remote unlock is not implemented and no
+        # lock-screen PIN is stored anywhere).
+        self._revoke_btn = QPushButton("Revoke")
 
-        actions_layout.addWidget(self._pin_btn)
+        actions_layout.addWidget(self._revoke_btn)
         actions_layout.addWidget(self._rename_btn)
         actions_layout.addWidget(self._disconnect_btn)
         actions_layout.addWidget(self._forget_btn)
         layout.addWidget(self._action_container)
 
-        self._pin_btn.clicked.connect(lambda: self.action_requested.emit(str(self.device.get("device_id", "")), "set_pin", {}))
+        self._revoke_btn.clicked.connect(lambda: self.action_requested.emit(str(self.device.get("device_id", "")), "revoke", {}))
         self._rename_btn.clicked.connect(lambda: self.action_requested.emit(str(self.device.get("device_id", "")), "rename", {}))
         self._disconnect_btn.clicked.connect(lambda: self.action_requested.emit(str(self.device.get("device_id", "")), "disconnect", {}))
         self._forget_btn.clicked.connect(lambda: self.action_requested.emit(str(self.device.get("device_id", "")), "forget", {}))
@@ -15423,11 +15531,12 @@ class HeliosAiConnectDevicesPage(QFrame):
         self._btn_disconnect = QPushButton("Disconnect")
         self._btn_reconnect = QPushButton("Reconnect")
         self._btn_forget = QPushButton("Forget Device")
+        self._btn_revoke = QPushButton("Revoke Device")
         self._btn_forget.setStyleSheet("QPushButton { color: #ff5555; } QPushButton:hover { background: rgba(255, 85, 85, 0.1); border-color: #ff5555; }")
         
         manage_grid = QGridLayout()
         manage_grid.setSpacing(8)
-        for i, b in enumerate([self._btn_rename, self._btn_disconnect, self._btn_reconnect, self._btn_forget]):
+        for i, b in enumerate([self._btn_rename, self._btn_disconnect, self._btn_reconnect, self._btn_revoke, self._btn_forget]):
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setMinimumHeight(34)
             if b != self._btn_forget:
@@ -15441,7 +15550,24 @@ class HeliosAiConnectDevicesPage(QFrame):
                     QPushButton:hover { background: rgba(255,85,85,0.1); border: 1px solid rgba(255,85,85,0.3); }
                 """)
             manage_grid.addWidget(b, i // 2, i % 2)
-            
+
+        # Wire MANAGE buttons to the selected device. Revoke cuts the
+        # device's credential + live socket server-side; Forget deletes
+        # the record; Disconnect only drops the current connection.
+        self._btn_revoke.clicked.connect(
+            lambda: self._selected_device_id and self._revoke_device(self._selected_device_id))
+        self._btn_forget.clicked.connect(
+            lambda: self._selected_device_id and self._forget_device(self._selected_device_id))
+        self._btn_disconnect.clicked.connect(
+            lambda: self._selected_device_id and self._apply_tile_action(
+                self._selected_device_id, "disconnect", {}))
+        self._btn_reconnect.clicked.connect(
+            lambda: self._selected_device_id and self._apply_tile_action(
+                self._selected_device_id, "reconnect", {}))
+        self._btn_rename.clicked.connect(
+            lambda: self._selected_device_id and self._on_card_action_requested(
+                self._selected_device_id, "rename", {}))
+
         manage_lay.addLayout(manage_grid)
         self._detail_content_lay.addWidget(manage_box)
         self._detail_content_lay.addStretch(1)
@@ -15703,6 +15829,9 @@ class HeliosAiConnectDevicesPage(QFrame):
         if action == "forget":
             self._apply_tile_action(device_id, "forget", payload)
             return
+        if action == "revoke":
+            self._apply_tile_action(device_id, "revoke", payload)
+            return
         self._apply_tile_action(device_id, action, payload)
         return
 
@@ -15764,9 +15893,15 @@ class HeliosAiConnectDevicesPage(QFrame):
             elif action == "forget":
                 self._forget_device(device_id)
                 return
-            elif action == "set_pin":
-                self._set_device_pin(device_id)
+            elif action == "revoke":
+                self._revoke_device(device_id)
                 return
+            elif action == "reconnect":
+                if hasattr(service, "reconnect_device"):
+                    try:
+                        asyncio.run(service.reconnect_device(device_id))
+                    except Exception:
+                        pass
             else:
                 if hasattr(service, "route_command"):
                     service.route_command(device_id, action, payload)
@@ -15788,23 +15923,23 @@ class HeliosAiConnectDevicesPage(QFrame):
                     pass
             self.refresh(force=True)
 
-    def _set_device_pin(self, device_id: str):
-        pin, ok = QInputDialog.getText(self, "Set Device PIN", "Enter device PIN:", QLineEdit.EchoMode.Password)
-        if ok and pin.strip():
-            try:
-                settings = {}
-                if APP_SETTINGS_FILE.exists():
-                    with open(APP_SETTINGS_FILE, "r", encoding="utf-8") as f:
-                        settings = json.load(f)
-                
-                device_pins = settings.get("device_pins", {})
-                device_pins[device_id] = pin.strip()
-                settings["device_pins"] = device_pins
-                
-                with open(APP_SETTINGS_FILE, "w", encoding="utf-8") as f:
-                    json.dump(settings, f, indent=4)
-            except Exception as e:
-                print(f"Error saving pin: {e}")
+    def _revoke_device(self, device_id: str):
+        """Revoke a paired device: its credential stops working
+        immediately (live socket closed server-side) and it must re-pair.
+        Remote unlock / stored PINs are not implemented, by design."""
+        service = self._service_obj()
+        if not service:
+            return
+        try:
+            if hasattr(service, "revoke_device"):
+                result = asyncio.run(service.revoke_device(device_id))
+                if isinstance(result, dict) and not result.get("success", False):
+                    print(f"[Connect] Revoke failed: {result.get('error', 'unknown error')}")
+            elif hasattr(service, "gateway") and hasattr(service.gateway, "device_manager"):
+                service.gateway.device_manager.revoke(device_id)
+        except Exception as e:
+            print(f"[Connect] Revoke failed: {e}")
+        self.refresh(force=True)
 
     def _forget_device(self, device_id: str):
         service = self._service_obj()
@@ -15910,6 +16045,10 @@ class HeliosAiUI:
         self._workspace_sidebar = WorkspaceSidebar()
         self._control_panel: LauncherControlPanel | None = None
         self._boot_overlay: BootSequenceOverlay | None = None
+        # Registered before the overlay shows so it can render real
+        # pending steps from the first frame; the runner transitions
+        # them as startup work actually happens.
+        self._boot_progress = BootProgress(BOOT_STEPS)
         self._app_settings_cache: dict | None = None
         self._launcher.single_clicked.connect(self._toggle_workspace_sidebar)
         self._launcher.double_clicked.connect(self._on_launcher_double_clicked)
@@ -16180,7 +16319,7 @@ class HeliosAiUI:
     def play_boot_sequence(self, finished_callback=None):
         self._mark_boot_sequence_played()
         if self._boot_overlay is None:
-            self._boot_overlay = BootSequenceOverlay()
+            self._boot_overlay = BootSequenceOverlay(progress=self._boot_progress)
             def _on_boot_finished():
                 try:
                     self._win.setWindowState(
@@ -16203,30 +16342,47 @@ class HeliosAiUI:
             self._boot_overlay.finished.connect(_on_boot_finished)
         self._boot_overlay.start()
 
-    # Thread-safe helpers for driving the boot overlay from background threads
+    # Thread-safe helpers for driving boot progress from background
+    # threads. The tracker updates immediately; the overlay repaint and
+    # launcher status are queued onto the Qt thread.
+    def boot_snapshot(self) -> dict:
+        return self._boot_progress.snapshot()
+
+    def _boot_refresh_ui(self):
+        snap = self._boot_progress.snapshot()
+        def _apply():
+            try:
+                if self._boot_overlay is not None:
+                    self._boot_overlay.update()
+                    self._boot_overlay._maybe_finish()
+            except Exception:
+                pass
+            try:
+                if not snap["complete"]:
+                    detail = f"Starting {snap['percent']}% - {snap['tip'] or snap['current']}"
+                    self._launcher.set_state(
+                        getattr(self._launcher, "_state", "idle"), detail)
+            except Exception:
+                pass
+        try:
+            QTimer.singleShot(0, _apply)
+        except Exception:
+            pass
+        return snap
+
     def boot_add_step(self, text: str):
-        try:
-            if not self._boot_overlay:
-                return None
-            QTimer.singleShot(0, lambda: self._boot_overlay.add_step(text))
-        except Exception:
-            pass
+        self._boot_progress.add_step(text)
+        return self._boot_refresh_ui()
 
-    def boot_set_step_status(self, text: str, status: str):
-        try:
-            if not self._boot_overlay:
-                return
-            QTimer.singleShot(0, lambda: self._boot_overlay.set_step_status(text, status))
-        except Exception:
-            pass
+    def boot_set_step_status(self, text: str, status: str, detail: str = ""):
+        self._boot_progress.set_status(text, status, detail)
+        return self._boot_refresh_ui()
 
-    def boot_set_progress(self, percent: int, tip: str | None = None):
-        try:
-            if not self._boot_overlay:
-                return
-            QTimer.singleShot(0, lambda: self._boot_overlay.set_progress(percent, tip))
-        except Exception:
-            pass
+    def boot_set_progress(self, percent: int | None = None, tip: str | None = None):
+        # ``percent`` ignored by design: derived from step transitions.
+        if tip:
+            self._boot_progress.set_tip(tip)
+        return self._boot_refresh_ui()
 
     def _build_tray_menu(self) -> QMenu:
         menu = QMenu()

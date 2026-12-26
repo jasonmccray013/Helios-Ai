@@ -1,73 +1,50 @@
-# actions/unlock_device.py
+"""actions/unlock_device.py -- remote phone unlock: NOT IMPLEMENTED.
+
+Deliberately not implemented, and refused at every layer (here, in
+actions/helios_ai_connect.connect_execute, in the gateway command
+router, and in the Android companion):
+
+Unlocking a phone remotely would require storing the lock-screen PIN on
+the desktop (previously plaintext in app_settings.json) and replaying it
+to the phone over the gateway's plaintext LAN WebSocket, then typing it
+into the lock screen via accessibility automation. That reduces the
+phone's lock screen to the strength of LAN access plus desktop file
+access: anyone who can read the settings file, sniff the LAN, or reach
+the gateway learns or replays the PIN. There is no way to do this
+without weakening the lock screen -- Android provides no API for a
+third-party app to dismiss a secure lock screen, by design -- so Helios
+does not do it. Unlock the phone on the phone (biometrics/PIN), then
+paired-device commands work as normal.
+
+This stub exists so the assistant gives that precise answer instead of
+improvising a workaround (e.g. UI automation to type a PIN).
+"""
+
+from __future__ import annotations
 
 import json
-from pathlib import Path
-from actions.helios_ai_connect import connect_execute
 
-def _get_settings() -> dict:
-    try:
-        from ui import APP_SETTINGS_FILE
-        settings_file = APP_SETTINGS_FILE
-    except ImportError:
-        # Fallback if import fails
-        from core.user_paths import get_user_data_dir
-        settings_file = get_user_data_dir() / "config" / "app_settings.json"
-        
-    if settings_file.exists():
+UNLOCK_NOT_IMPLEMENTED = (
+    "Remote phone unlock is not implemented: it would require storing "
+    "and replaying the lock-screen PIN, which weakens the phone's lock "
+    "screen to LAN/desktop-file access. Unlock the phone on the phone."
+)
+
+
+def unlock_device(parameters: dict | None = None, response=None, player=None,
+                  session_memory=None) -> str:
+    target = ""
+    if isinstance(parameters, dict):
+        target = str(parameters.get("target") or parameters.get("device_id") or "")
+    if player is not None and hasattr(player, "write_log"):
         try:
-            with open(settings_file, "r", encoding="utf-8") as f:
-                return json.load(f)
+            player.write_log("[unlock_device] Refused: not implemented (see README).")
         except Exception:
             pass
-    return {}
-
-def unlock_device(parameters: dict, response=None, player=None, session_memory=None) -> str:
-    target = parameters.get("target") or parameters.get("device_id")
-    if not target:
-        return "Error: You must specify a target device to unlock."
-
-    settings = _get_settings()
-    device_pins = settings.get("device_pins", {})
-    
-    # Try to find pin by exact target match first
-    pin = device_pins.get(target)
-    
-    # If not found, try to resolve the device to get its actual ID from connect gateway
-    if not pin:
-        try:
-            from actions.helios_ai_connect import connect_get_device
-            res_str = connect_get_device({"target": target})
-            res_dict = json.loads(res_str)
-            if res_dict.get("success"):
-                device_id = res_dict.get("device", {}).get("device_id")
-                if device_id:
-                    pin = device_pins.get(device_id)
-        except Exception:
-            pass
-            
-    if not pin:
-        return f"Error: No unlock PIN is saved for device '{target}'. Please set the PIN in the UI first."
-        
-    # Send unlock command via helios-ai connect
-    command_params = {
-        "target": target,
+    return json.dumps({
+        "success": False,
         "action": "unlock_phone",
-        "parameters": {
-            "pin": pin
-        }
-    }
-    
-    if player:
-        player.write_log(f"Sending unlock command to {target}...")
-        
-    result_str = connect_execute(command_params)
-    
-    try:
-        result_dict = json.loads(result_str)
-        if result_dict.get("success"):
-            return f"Successfully sent unlock command to {target}."
-        else:
-            err = result_dict.get("error", "Unknown error")
-            return f"Failed to unlock {target}: {err}"
-    except Exception as e:
-        return f"Error executing unlock command: {result_str}"
+        "device": target,
+        "error": UNLOCK_NOT_IMPLEMENTED,
+        "error_code": "NOT_IMPLEMENTED",
+    }, indent=2)

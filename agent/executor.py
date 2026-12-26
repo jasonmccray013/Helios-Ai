@@ -201,12 +201,12 @@ def _call_tool(tool: str, parameters: dict, speak: Callable | None, player: Any 
         from actions.pdf_tools import create_pdf
         p = dict(parameters or {})
         p.setdefault("auto_open", True)
-        return create_pdf(parameters=p, player=player) or "PDF created."
+        return create_pdf(parameters=p, player=player) or "PDF tool returned no result; nothing was created."
 
     elif tool in ("word_document", "docx_tools"):
         from actions.docx_tools import word_document
         p = dict(parameters or {})
-        return word_document(parameters=p, player=player, speak=speak) or "Word document created."
+        return word_document(parameters=p, player=player, speak=speak) or "Word tool returned no result; nothing was changed."
 
     elif tool == "open_app":
         from actions.open_app import open_app
@@ -329,12 +329,12 @@ def _call_tool(tool: str, parameters: dict, speak: Callable | None, player: Any 
     elif tool in ("presentation_builder", "presentation", "create_presentation"):
         from actions.office_generator import generate_presentation_from_prompt
         topic = parameters.get("topic") or parameters.get("title") or parameters.get("description") or "Presentation"
-        return generate_presentation_from_prompt(topic, player=None, speak=speak) or "Presentation created."
+        return generate_presentation_from_prompt(topic, player=None, speak=speak) or "Presentation tool returned no result; nothing was created."
 
     elif tool in ("spreadsheet_builder", "spreadsheet", "create_spreadsheet"):
         from actions.office_generator import generate_spreadsheet_from_prompt
         topic = parameters.get("topic") or parameters.get("title") or parameters.get("description") or "Spreadsheet"
-        return generate_spreadsheet_from_prompt(topic, player=None, speak=speak) or "Spreadsheet created."
+        return generate_spreadsheet_from_prompt(topic, player=None, speak=speak) or "Spreadsheet tool returned no result; nothing was created."
 
     elif tool in ("google_workspace", "workspace_gmail", "workspace_calendar", "workspace_drive") or tool.startswith("workspace_"):
         from actions.google_workspace_mcp import google_workspace

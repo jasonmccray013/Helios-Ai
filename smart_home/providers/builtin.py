@@ -10,6 +10,7 @@ from typing import Any
 import requests
 
 from .base import ProviderField, SmartHomeProvider
+from .home_assistant import HomeAssistantProvider
 
 
 ATOMBERG_BASE_URL = "https://api.developer.atomberg-iot.com"
@@ -513,6 +514,22 @@ class DaikinProvider(UnimplementedProvider):
         ]
 
 class TuyaProvider(UnimplementedProvider):
+    """Not implemented: no safe route exists without account credentials.
+
+    A real Tuya cloud provider needs all of: a Tuya IoT Platform project
+    (Access ID + Access Secret), the data-centre region matching the
+    Smart Life/Tuya Smart account, that app account linked to the project
+    (its UID), and per-device DP ("data point") schemas, which differ by
+    product. The local route instead needs each device's device ID, local
+    key and protocol version, extracted via the IoT platform. None of
+    that can be supplied or verified from code alone, so this stays
+    honesty-disabled rather than shipping unverified signing/DP guesses.
+    Working route today: add the devices to Home Assistant with its Tuya
+    integration, then control them through the Home Assistant provider.
+    See README "Smart home" for the full list of what a future
+    implementation would need from the user.
+    """
+
     key = "tuya"
     name = "Tuya / Smart Life"
     manufacturer = "Tuya"
@@ -521,6 +538,8 @@ class TuyaProvider(UnimplementedProvider):
         return [
             ProviderField("access_id", "Access ID / Client ID", "Tuya IoT platform developer ID"),
             ProviderField("secret", "Access Secret / Client Secret", "Tuya IoT access secret key", secret=True),
+            ProviderField("region", "Data Centre Region", "e.g. us / eu / cn / in - must match the app account"),
+            ProviderField("uid", "Linked App Account UID", "UID of the Smart Life account linked to the IoT project"),
         ]
 
 class NestProvider(UnimplementedProvider):
@@ -548,6 +567,7 @@ def built_in_provider_classes() -> list[type[SmartHomeProvider]]:
     return [
         AtombergProvider,
         KasaProvider,
+        HomeAssistantProvider,
         HueProvider,
         LgProvider,
         DaikinProvider,

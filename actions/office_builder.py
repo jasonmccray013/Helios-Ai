@@ -2,6 +2,9 @@
 office_builder.py - Helios-Ai office document generation
 
 Creates PowerPoint presentations and Excel workbooks from structured inputs.
+Slide "notes" are written to the real PowerPoint notes slide (presenter
+view), never as visible text on the slide itself. Empty inputs return an
+explicit error instead of a placeholder deck/workbook.
 """
 
 from __future__ import annotations
@@ -325,12 +328,16 @@ def _add_slide_title(slide, title: str, kicker: str, rgb, pt, Inches, MSO_SHAPE)
 
 def _slides_from_outline(outline: str | None, provided: list[dict] | None) -> list[dict]:
     if provided:
-        return provided
+        normalized = []
+        for item in provided:
+            if isinstance(item, dict):
+                normalized.append(item)
+            elif str(item).strip():
+                normalized.append({"title": str(item).strip(), "bullets": []})
+        return normalized
 
-    if not outline:
-        return [
-            {"title": "Overview", "bullets": ["Add a slide outline or structured slides input."]},
-        ]
+    if not outline or not str(outline).strip():
+        return []
 
     blocks = [b.strip() for b in re.split(r"\n\s*\n", outline.strip()) if b.strip()]
     slides = []
@@ -349,6 +356,7 @@ def _slides_from_outline(outline: str | None, provided: list[dict] | None) -> li
 
 
 def create_presentation(parameters: dict, player=None) -> str:
+    parameters = dict(parameters or {})
     Presentation, RGBColor, MSO_SHAPE, Inches, Pt = _import_pptx()
     rgb = lambda hex_str: RGBColor.from_string(hex_str)
 
@@ -359,7 +367,12 @@ def create_presentation(parameters: dict, player=None) -> str:
     output_path = _resolve_output_path(parameters.get("output_path"), title, ".pptx")
     auto_open = parameters.get("auto_open", True)
     slides = _slides_from_outline(parameters.get("outline"), _parse_json_arg(parameters.get("slides"), None))
-    slides = slides[:20] if slides else slides
+    if not slides:
+        return (
+            "No slides were supplied (slides or outline); "
+            "no presentation was created."
+        )
+    slides = slides[:20]
 
     # Generate presentation using built-in designer
 
@@ -456,6 +469,11 @@ def create_presentation(parameters: dict, player=None) -> str:
     add_kpi(slide, Inches(4.8), Inches(5.05), Inches(1.9), Inches(0.8), "Style", "Premium", accent_key="accent3")
     add_textbox(slide, Inches(0.72), Inches(6.35), Inches(5.2), Inches(0.25), f"Created by {PROJECT_NAME}", font_size=10, color_key="accent", bold=True)
 
+    def attach_speaker_notes(slide, spec):
+        notes = str(spec.get("notes") or spec.get("speaker_notes") or "").strip()
+        if notes:
+            slide.notes_slide.notes_text_frame.text = notes
+
     # Content slides
     for idx, spec in enumerate(slides, 1):
         slide = prs.slides.add_slide(prs.slide_layouts[6])
@@ -478,7 +496,8 @@ def create_presentation(parameters: dict, player=None) -> str:
             if bullets:
                 add_bullet_card(slide, Inches(7.55), Inches(1.92), Inches(4.0), Inches(2.6), "Key points", bullets, accent_key=accent_key, dense=True)
             add_textbox(slide, Inches(0.86), Inches(6.05), Inches(7.8), Inches(0.3),
-                        spec.get("notes") or "Section divider", font_size=10, color_key="muted")
+                        "Section divider", font_size=10, color_key="muted")
+            attach_speaker_notes(slide, spec)
             continue
 
         if layout == "split":
@@ -494,7 +513,8 @@ def create_presentation(parameters: dict, player=None) -> str:
                 txt = item.get("text", "") if isinstance(item, dict) else str(item)
                 add_textbox(slide, Inches(7.52), Inches(y), Inches(4.0), Inches(0.48), f"- {txt}", font_size=15, color_key="text")
                 y += 0.58
-            add_textbox(slide, Inches(7.52), Inches(5.9), Inches(4.0), Inches(0.35), spec.get("notes") or "Visual callout", font_size=10, color_key="muted")
+            add_textbox(slide, Inches(7.52), Inches(5.9), Inches(4.0), Inches(0.35), "Visual callout", font_size=10, color_key="muted")
+            attach_speaker_notes(slide, spec)
             continue
 
         add_section_header(slide, slide_title, kicker, Inches(0.8), Inches(0.62), Inches(8.6), accent_key=accent_key)
@@ -502,8 +522,7 @@ def create_presentation(parameters: dict, player=None) -> str:
         add_kpi(slide, Inches(8.35), Inches(1.68), Inches(3.05), Inches(0.95), "Status", spec.get("status") or "Ready", accent_key=accent_key)
         add_kpi(slide, Inches(8.35), Inches(2.78), Inches(3.05), Inches(0.95), "Focus", spec.get("focus") or "Clarity", accent_key="accent2")
         add_kpi(slide, Inches(8.35), Inches(3.88), Inches(3.05), Inches(0.95), "Type", spec.get("type") or "Content", accent_key="accent3")
-        if spec.get("notes"):
-            add_textbox(slide, Inches(8.35), Inches(5.15), Inches(3.0), Inches(0.65), str(spec["notes"]), font_size=10, color_key="muted")
+        attach_speaker_notes(slide, spec)
 
     prs.save(output_path)
     if auto_open:
@@ -522,6 +541,7 @@ def _choose_chart(chart_type: str, WorkbookClasses):
 
 
 def create_spreadsheet(parameters: dict, player=None) -> str:
+    parameters = dict(parameters or {})
     WorkbookClasses = _import_openpyxl()
     Workbook, BarChart, LineChart, PieChart, Reference, Alignment, Font, PatternFill, get_column_letter = WorkbookClasses
 
@@ -529,15 +549,14 @@ def create_spreadsheet(parameters: dict, player=None) -> str:
     output_path = _resolve_output_path(parameters.get("output_path"), title, ".xlsx")
     auto_open = parameters.get("auto_open", True)
     sheets = _parse_json_arg(parameters.get("worksheets"), None) or _parse_json_arg(parameters.get("sheets"), None)
-    if not sheets:
-        sheets = [{
-            "name": "Sheet1",
-            "headers": ["Item", "Value"],
-            "rows": [["Example", 1], ["Update the tool input with your real data.", ""]],
-        }]
-
     if isinstance(sheets, dict):
         sheets = [sheets]
+    sheets = [spec for spec in (sheets or []) if isinstance(spec, dict)]
+    if not sheets or not any(spec.get("headers") or spec.get("rows") for spec in sheets):
+        return (
+            "No worksheet data was supplied (worksheets/sheets with headers "
+            "or rows); no spreadsheet was created."
+        )
 
     wb = Workbook()
     default_sheet = wb.active
@@ -552,14 +571,26 @@ def create_spreadsheet(parameters: dict, player=None) -> str:
     center = Alignment(horizontal="center", vertical="center")
     wrap = Alignment(wrap_text=True, vertical="top")
 
+    used_names: set[str] = set()
     for sheet_spec in sheets:
-        name = _sanitize_filename(sheet_spec.get("name", "Sheet"), "Sheet")[:31]
+        name = _sanitize_filename(str(sheet_spec.get("name") or "Sheet"), "Sheet")[:31]
+        base_name, suffix = name, 2
+        while name.lower() in used_names:
+            tail = f"_{suffix}"
+            name = base_name[: 31 - len(tail)] + tail
+            suffix += 1
+        used_names.add(name.lower())
         ws = default_sheet if first_sheet else wb.create_sheet(title=name)
         ws.title = name
         first_sheet = False
 
         headers = sheet_spec.get("headers") or []
+        if not isinstance(headers, (list, tuple)):
+            headers = [headers]
         rows = sheet_spec.get("rows") or []
+        if not isinstance(rows, (list, tuple)):
+            rows = [[rows]]
+        rows = [list(row) if isinstance(row, (list, tuple)) else [row] for row in rows]
         title_row = sheet_spec.get("title")
         start_row = 1
 

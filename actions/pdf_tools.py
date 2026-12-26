@@ -1,9 +1,11 @@
 """
 pdf_tools.py - Helios-Ai PDF support
 
-Creates publication-grade PDF documents from structured content or markdown,
-with multi-page running headers/footers, table formatting, chapter pagination,
-and deep multi-chapter research synthesis.
+Creates PDF documents from structured content or markdown, converts
+DOCX/TXT/MD/RST/LOG files to PDF, merges PDFs (action="merge"/"assemble"),
+extracts selected pages into a new PDF (action="extract_pages"), and
+extracts text (action="extract_text"). Unknown actions and empty inputs
+return an explicit error; they never produce a placeholder PDF.
 """
 
 from __future__ import annotations
@@ -114,16 +116,49 @@ def _normalize_list(value):
     return [value]
 
 
+_ALLOWED_TAG_RE = re.compile(
+    r"</?(?:b|i)>|<font\s+face=\"[^\"]*\"(?:\s+color=\"#[0-9A-Fa-f]{3,8}\")?>|</font>",
+    re.IGNORECASE,
+)
+
+
 def _clean_for_reportlab(text: str) -> str:
-    """Escapes raw XML entities while preserving legitimate styling tags."""
+    """Escape text for reportlab Paragraph markup.
+
+    Raw ``<``/``>``/``&`` in user content (e.g. "a < b") must not be parsed
+    as markup; only simple <b>/<i>/<font> tags are preserved. Markdown
+    **bold**, *italic* and `code` are converted after escaping.
+    """
     if not text:
         return ""
     text = str(text)
-    text = re.sub(r"&(?!amp;|lt;|gt;|quot;|apos;|#\d+;)", "&amp;", text)
+    # Only preserve styling tags when they are balanced; an unbalanced
+    # "<b>" in user text is literal text, not markup, and would otherwise
+    # crash reportlab's paragraph parser.
+    lowered = text.lower()
+    balanced = all(
+        lowered.count(f"<{tag}>") == lowered.count(f"</{tag}>")
+        for tag in ("b", "i")
+    ) and len(re.findall(r"<font\s", lowered)) == lowered.count("</font>")
+    if not balanced:
+        text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        text = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", text)
+        text = re.sub(r"\*([^*]+)\*", r"<i>\1</i>", text)
+        return text.replace("\u2014", " - ").replace("\u2013", "-")
+    protected: list[str] = []
+
+    def _stash(match):
+        protected.append(match.group(0))
+        return f"\x00{len(protected) - 1}\x00"
+
+    text = _ALLOWED_TAG_RE.sub(_stash, text)
+    text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     text = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", text)
     text = re.sub(r"\*([^*]+)\*", r"<i>\1</i>", text)
     text = re.sub(r"`([^`]+)`", r'<font face="Courier" color="#0F172A"><b>\1</b></font>', text)
     text = text.replace("\u2014", " - ").replace("\u2013", "-")
+    for idx, tag in enumerate(protected):
+        text = text.replace(f"\x00{idx}\x00", tag)
     return text
 
 
@@ -364,7 +399,7 @@ def _structured_blocks(parameters: dict) -> list[dict]:
             heading = (section.get("heading") or section.get("title") or "").strip()
             body = section.get("body") or section.get("content") or ""
             bullets = section.get("bullets") or []
-            level = int(section.get("level") or 1)
+            level = int(section.get("level") or 1) if str(section.get("level") or 1).strip().lstrip("-").isdigit() else 1
             if heading:
                 blocks.append({"kind": "heading", "level": level, "text": heading})
             if isinstance(body, list):
@@ -510,14 +545,14 @@ Write substantial, deeply technical paragraphs under every subsection. Ensure al
 def _render_title_page(story, pdf, title: str, subtitle: str | None, styles, author: str | None = None):
     story.append(pdf["Spacer"](1, 1.8 * pdf["inch"]))
     story.append(pdf["Paragraph"]("TECHNICAL RESEARCH MONOGRAPH", styles["helios-ai_doc_badge"]))
-    story.append(pdf["Paragraph"](title, styles["helios-ai_doc_title"]))
+    story.append(pdf["Paragraph"](_clean_for_reportlab(title), styles["helios-ai_doc_title"]))
     if subtitle:
-        story.append(pdf["Paragraph"](subtitle, styles["helios-ai_doc_subtitle"]))
+        story.append(pdf["Paragraph"](_clean_for_reportlab(subtitle), styles["helios-ai_doc_subtitle"]))
     story.append(pdf["Spacer"](1, 0.4 * pdf["inch"]))
     author_text = author or "User"
     story.append(
         pdf["Paragraph"](
-            f"<b>Author:</b> {author_text} &nbsp;|&nbsp; <b>Division:</b> Helios-Ai Autonomous Systems &nbsp;|&nbsp; <b>Date:</b> {datetime.now().strftime('%B %d, %Y')}",
+            f"<b>Author:</b> {_clean_for_reportlab(author_text)} &nbsp;|&nbsp; <b>Division:</b> Helios-Ai Autonomous Systems &nbsp;|&nbsp; <b>Date:</b> {datetime.now().strftime('%B %d, %Y')}",
             styles["helios-ai_doc_meta"],
         )
     )
@@ -588,7 +623,10 @@ def _pdf_story_from_blocks(blocks: list[dict], pdf, styles):
                         row_flowables.append(pdf["Paragraph"](c_clean, styles["helios-ai_table_cell"]))
                 parsed_rows.append(row_flowables)
 
-            col_count = len(parsed_rows[0])
+            col_count = max(len(r) for r in parsed_rows)
+            for r in parsed_rows:
+                while len(r) < col_count:
+                    r.append(pdf["Paragraph"]("", styles["helios-ai_table_cell"]))
             avail_width = 504.0
             col_w = avail_width / max(col_count, 1)
 
@@ -619,28 +657,300 @@ def _pdf_story_from_blocks(blocks: list[dict], pdf, styles):
     return story
 
 
-def create_pdf(parameters: dict, player=None) -> str:
-    pdf = _import_pdf()
-    title = (parameters.get("title") or parameters.get("name") or "Document").strip()
-    subtitle = (parameters.get("subtitle") or "").strip()
-    output_path = _resolve_output_path(parameters.get("output_path"), title, ".pdf", "helios-ai_output")
-    auto_open = parameters.get("auto_open", True)
-    action = (parameters.get("action") or "create").lower().strip()
-    source_path_str = (parameters.get("file_path") or "").strip()
-    source_path = Path(source_path_str) if source_path_str else None
+# ---------------------------------------------------------------------------
+# Merge / extract (real page-level operations via pypdf or PyPDF2)
+# ---------------------------------------------------------------------------
 
-    # Check if a deep research synthesis is warranted
+SUPPORTED_PDF_ACTIONS = {
+    "create", "create_report", "create_letter", "deep_report", "convert",
+    "merge", "assemble", "extract_pages", "split", "extract_text", "extract",
+}
+
+
+def _import_pdf_reader_writer():
+    """Return (PdfReader, PdfWriter) from pypdf if present, else PyPDF2."""
+    try:
+        from pypdf import PdfReader, PdfWriter
+        return PdfReader, PdfWriter
+    except ImportError:
+        pass
+    try:
+        from PyPDF2 import PdfReader, PdfWriter
+        return PdfReader, PdfWriter
+    except ImportError as e:
+        raise RuntimeError(
+            "pypdf (or PyPDF2) is required for PDF merge/extract. "
+            "Install it with: pip install pypdf"
+        ) from e
+
+
+def _coerce_path_list(value) -> list[Path]:
+    """Accept a list, a JSON-array string, or newline/comma separated paths."""
+    if value is None:
+        return []
+    parsed = _parse_json_arg(value, None)
+    if isinstance(parsed, list):
+        items = parsed
+    elif isinstance(value, (list, tuple)):
+        items = list(value)
+    elif isinstance(value, str):
+        items = [part.strip() for part in re.split(r"[\n,;]+", value) if part.strip()]
+    else:
+        items = [value]
+    paths = []
+    for item in items:
+        if isinstance(item, dict):
+            item = item.get("file_path") or item.get("path") or ""
+        text = str(item).strip()
+        if text:
+            paths.append(Path(text).expanduser())
+    return paths
+
+
+def _open_pdf_reader(path: Path, PdfReader):
+    reader = PdfReader(str(path))
+    if getattr(reader, "is_encrypted", False):
+        try:
+            result = reader.decrypt("")
+        except Exception:
+            result = 0
+        if not result:
+            raise ValueError(f"PDF is password-protected and cannot be opened: {path}")
+    return reader
+
+
+def _write_pdf_atomically(writer, output_path: Path) -> None:
+    """Write via a temp file so a failure never leaves a partial 'success'."""
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = output_path.with_name(output_path.name + ".tmp")
+    try:
+        with open(tmp_path, "wb") as fh:
+            writer.write(fh)
+        os.replace(tmp_path, output_path)
+    except Exception:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except Exception:
+            pass
+        raise
+
+
+def _parse_page_selection(parameters: dict, page_count: int) -> list[int]:
+    """Return 0-based page indexes from pages/page_range/start_page/end_page.
+
+    Page numbers in parameters are 1-based. Raises ValueError with a clear
+    message on any invalid or out-of-range selection.
+    """
+    raw = parameters.get("pages")
+    if raw is None:
+        raw = parameters.get("page_range") or parameters.get("range")
+    indexes: list[int] = []
+
+    def _add_range(start: int, end: int) -> None:
+        if start < 1 or end < start or end > page_count:
+            raise ValueError(
+                f"Page range {start}-{end} is out of range; the PDF has {page_count} page(s)."
+            )
+        indexes.extend(range(start - 1, end))
+
+    if raw is None:
+        start = parameters.get("start_page") or parameters.get("from_page")
+        end = parameters.get("end_page") or parameters.get("to_page")
+        if start is None and end is None:
+            raise ValueError(
+                "Please specify which pages to extract, e.g. pages='1,3-5' "
+                "or start_page/end_page."
+            )
+        _add_range(int(start or 1), int(end or page_count))
+        return indexes
+
+    parsed = _parse_json_arg(raw, None)
+    items = parsed if isinstance(parsed, list) else (
+        list(raw) if isinstance(raw, (list, tuple)) else
+        [part.strip() for part in re.split(r"[,;\s]+", str(raw)) if part.strip()]
+    )
+    if not items:
+        raise ValueError("Please specify which pages to extract, e.g. pages='1,3-5'.")
+    for item in items:
+        text = str(item).strip()
+        match = re.fullmatch(r"(\d+)\s*-\s*(\d+)", text)
+        if match:
+            _add_range(int(match.group(1)), int(match.group(2)))
+        elif text.isdigit():
+            _add_range(int(text), int(text))
+        else:
+            raise ValueError(f"Invalid page selection: {item!r}. Use e.g. pages='1,3-5'.")
+    return indexes
+
+
+def _merge_pdfs(parameters: dict, title: str, auto_open: bool) -> str:
+    sources = _coerce_path_list(
+        parameters.get("file_paths") or parameters.get("files")
+        or parameters.get("inputs") or parameters.get("source_paths")
+    )
+    if not sources and parameters.get("file_path"):
+        sources = _coerce_path_list(parameters.get("file_path"))
+    if len(sources) < 2:
+        return (
+            "PDF merge needs at least two source PDFs. "
+            "Pass file_paths=[...] with two or more .pdf files."
+        )
+    for src in sources:
+        if not src.exists():
+            return f"File not found: {src}"
+        if src.suffix.lower() != ".pdf":
+            return f"PDF merge only accepts .pdf files: {src}"
+
+    output_path = _resolve_output_path(parameters.get("output_path"), title, ".pdf", "merged")
+    if output_path.resolve() in {src.resolve() for src in sources}:
+        return "PDF merge output_path must differ from every source PDF."
+
+    try:
+        PdfReader, PdfWriter = _import_pdf_reader_writer()
+        writer = PdfWriter()
+        total_pages = 0
+        for src in sources:
+            reader = _open_pdf_reader(src, PdfReader)
+            if len(reader.pages) == 0:
+                return f"Source PDF has no pages: {src}"
+            for page in reader.pages:
+                writer.add_page(page)
+                total_pages += 1
+        try:
+            writer.add_metadata({"/Title": title})
+        except Exception:
+            pass
+        _write_pdf_atomically(writer, output_path)
+    except Exception as e:
+        return f"PDF merge failed: {e}"
+
+    if auto_open:
+        _open_file(output_path)
+    return f"PDF merged ({total_pages} pages from {len(sources)} files): {output_path}"
+
+
+def _extract_pdf_pages(parameters: dict, title: str, auto_open: bool) -> str:
+    source_str = str(parameters.get("file_path") or "").strip()
+    if not source_str:
+        return "Please provide file_path for the PDF to extract pages from."
+    source = Path(source_str).expanduser()
+    if not source.exists():
+        return f"File not found: {source}"
+    if source.suffix.lower() != ".pdf":
+        return f"Page extraction only accepts .pdf files: {source}"
+
+    output_path = _resolve_output_path(
+        parameters.get("output_path"), title or f"{source.stem}_extract", ".pdf", "extract"
+    )
+    if output_path.resolve() == source.resolve():
+        return "PDF extract output_path must differ from the source PDF."
+
+    try:
+        PdfReader, PdfWriter = _import_pdf_reader_writer()
+        reader = _open_pdf_reader(source, PdfReader)
+        indexes = _parse_page_selection(parameters, len(reader.pages))
+        writer = PdfWriter()
+        for idx in indexes:
+            writer.add_page(reader.pages[idx])
+        try:
+            writer.add_metadata({"/Title": title})
+        except Exception:
+            pass
+        _write_pdf_atomically(writer, output_path)
+    except ValueError as e:
+        return f"PDF page extraction failed: {e}"
+    except Exception as e:
+        return f"PDF page extraction failed: {e}"
+
+    if auto_open:
+        _open_file(output_path)
+    pages_label = ", ".join(str(i + 1) for i in indexes)
+    return f"PDF pages extracted (pages {pages_label}): {output_path}"
+
+
+def _extract_pdf_text(parameters: dict, title: str) -> str:
+    source_str = str(parameters.get("file_path") or "").strip()
+    if not source_str:
+        return "Please provide file_path for the PDF to extract text from."
+    source = Path(source_str).expanduser()
+    if not source.exists():
+        return f"File not found: {source}"
+    if source.suffix.lower() != ".pdf":
+        return f"Text extraction only accepts .pdf files: {source}"
+    try:
+        PdfReader, _ = _import_pdf_reader_writer()
+        reader = _open_pdf_reader(source, PdfReader)
+        indexes = list(range(len(reader.pages)))
+        if any(parameters.get(k) is not None for k in ("pages", "page_range", "start_page", "end_page")):
+            indexes = _parse_page_selection(parameters, len(reader.pages))
+        text = "\n\n".join((reader.pages[i].extract_text() or "") for i in indexes).strip()
+    except Exception as e:
+        return f"PDF text extraction failed: {e}"
+    if not text:
+        return "Could not extract text from PDF (may be scanned/image-based)."
+    out = _resolve_output_path(
+        parameters.get("output_path"), title or source.stem, ".txt", source.stem
+    )
+    out.write_text(text, encoding="utf-8")
+    return f"Text extracted ({len(text)} chars). Saved: {out}"
+
+
+
+def create_pdf(parameters: dict, player=None) -> str:
+    parameters = dict(parameters or {})
+    title = str(parameters.get("title") or parameters.get("name") or "Document").strip()
+    subtitle = str(parameters.get("subtitle") or "").strip()
+    auto_open = parameters.get("auto_open", True)
+    action = str(parameters.get("action") or "create").lower().strip()
+    source_path_str = str(parameters.get("file_path") or "").strip()
+    source_path = Path(source_path_str).expanduser() if source_path_str else None
+
+    if action not in SUPPORTED_PDF_ACTIONS:
+        return (
+            f"Unknown PDF action: '{action}'. Try: create, create_report, "
+            "create_letter, convert, merge, extract_pages, extract_text"
+        )
+
+    # Page-level operations do not need reportlab.
+    if action in {"merge", "assemble"}:
+        return _merge_pdfs(parameters, title, auto_open)
+    if action in {"extract_pages", "split"}:
+        return _extract_pdf_pages(parameters, title, auto_open)
+    if action == "extract_text":
+        return _extract_pdf_text(parameters, title)
+    if action == "extract":
+        # "extract" with a page selection means pages; without one, text.
+        if any(parameters.get(k) is not None for k in ("pages", "page_range", "start_page", "end_page")):
+            return _extract_pdf_pages(parameters, title, auto_open)
+        return _extract_pdf_text(parameters, title)
+
+    if action == "convert" and not source_path:
+        return "Please provide file_path for the file to convert to PDF."
+
+    pdf = _import_pdf()
+    output_path = _resolve_output_path(parameters.get("output_path"), title, ".pdf", "helios-ai_output")
+
+    # Deep research synthesis: explicit deep_report, or a report-style
+    # request whose supplied content is only a brief. If synthesis is
+    # unavailable and no usable content was supplied, fail honestly
+    # below instead of emitting a placeholder PDF.
     raw_content = str(parameters.get("content") or parameters.get("body") or "")
     goal_hint = str(parameters.get("goal") or title)
     wants_report = any(w in (goal_hint + " " + title).lower() for w in ["research", "report", "monograph", "comprehensive", "10-20 page", "10 page", "paper", "deep dive"])
-
-    # Only synthesize if content is brief (< 400 chars) AND does not already have multiple chapters
-    if wants_report and (len(raw_content) < 400 and "# Chapter" not in raw_content or action == "deep_report"):
+    if action == "deep_report" or (
+        wants_report and len(raw_content) < 400 and "# Chapter" not in raw_content
+        and action in {"create", "create_report"}
+    ):
         synth = synthesize_deep_report(goal_hint, title, research_notes=raw_content)
         if synth:
             parameters["content"] = synth
             if not subtitle:
                 subtitle = "Comprehensive Technical Analysis and Operational Architecture"
+        elif action == "deep_report" and not raw_content.strip():
+            return (
+                "Deep report synthesis is unavailable (no AI backend/key) "
+                "and no content was supplied; no PDF was created."
+            )
 
     styles = pdf["getSampleStyleSheet"]()
 
@@ -777,23 +1087,40 @@ def create_pdf(parameters: dict, player=None) -> str:
     ))
 
     blocks = []
-    if action == "convert" and source_path:
+    if action == "convert":
         if not source_path.exists():
             return f"File not found: {source_path}"
         suffix = source_path.suffix.lower()
-        if suffix == ".docx":
-            blocks = _open_docx_text(source_path)
-            if not blocks:
-                return "The DOCX appears to be empty."
-        elif suffix in {".txt", ".md", ".rst", ".log"}:
-            blocks = _plain_text_blocks(source_path)
-        else:
-            return f"Unsupported source type for PDF conversion: {source_path.suffix}"
+        try:
+            if suffix == ".docx":
+                blocks = _open_docx_text(source_path)
+            elif suffix in {".txt", ".md", ".rst", ".log"}:
+                blocks = _plain_text_blocks(source_path)
+            else:
+                return (
+                    f"Unsupported source type for PDF conversion: {source_path.suffix}. "
+                    "Supported: .docx, .txt, .md, .rst, .log"
+                )
+        except Exception as e:
+            return f"PDF conversion failed: {e}"
+        if not blocks:
+            return f"The source file appears to be empty: {source_path}"
     else:
         blocks = _structured_blocks(parameters)
 
-    if not blocks:
-        blocks = [{"kind": "body", "text": "Document content ready."}]
+    if action == "create_letter":
+        letter_body = _normalize_list(parameters.get("paragraphs")) or [
+            p.strip()
+            for p in re.split(r"\n\s*\n", str(parameters.get("body") or parameters.get("content") or ""))
+            if p.strip()
+        ]
+        if not letter_body:
+            return "Please provide the letter body (body/content or paragraphs); no PDF was created."
+    elif not blocks:
+        return (
+            "No content was supplied for the PDF (content/body, paragraphs, "
+            "bullets, or sections); no PDF was created."
+        )
 
     doc = pdf["SimpleDocTemplate"](
         str(output_path),
@@ -814,27 +1141,27 @@ def create_pdf(parameters: dict, player=None) -> str:
         _render_title_page(story, pdf, title, subtitle, styles, author=parameters.get("author"))
 
     if action == "create_letter":
-        recipient = (parameters.get("recipient") or parameters.get("to") or "").strip()
-        date_value = (parameters.get("date") or datetime.now().strftime("%B %d, %Y")).strip()
-        salutation = (parameters.get("salutation") or (f"Dear {recipient}," if recipient else "Dear Sir or Madam,")).strip()
-        closing = (parameters.get("closing") or "Sincerely,").strip()
-        signature = (parameters.get("signature") or parameters.get("author") or "User").strip()
+        recipient = str(parameters.get("recipient") or parameters.get("to") or "").strip()
+        date_value = str(parameters.get("date") or datetime.now().strftime("%B %d, %Y")).strip()
+        salutation = str(parameters.get("salutation") or (f"Dear {recipient}," if recipient else "Dear Sir or Madam,")).strip()
+        closing = str(parameters.get("closing") or "Sincerely,").strip()
+        signature = str(parameters.get("signature") or parameters.get("author") or "User").strip()
         body_text = parameters.get("body") or parameters.get("content") or ""
 
-        story.append(pdf["Paragraph"](date_value, styles["helios-ai_body"]))
+        story.append(pdf["Paragraph"](_clean_for_reportlab(date_value), styles["helios-ai_body"]))
         story.append(pdf["Spacer"](1, 0.08 * pdf["inch"]))
         if recipient:
-            story.append(pdf["Paragraph"](recipient, styles["helios-ai_body"]))
+            story.append(pdf["Paragraph"](_clean_for_reportlab(recipient), styles["helios-ai_body"]))
             story.append(pdf["Spacer"](1, 0.06 * pdf["inch"]))
-        story.append(pdf["Paragraph"](salutation, styles["helios-ai_body"]))
+        story.append(pdf["Paragraph"](_clean_for_reportlab(salutation), styles["helios-ai_body"]))
         story.append(pdf["Spacer"](1, 0.08 * pdf["inch"]))
         for para in _normalize_list(parameters.get("paragraphs")) or [p.strip() for p in re.split(r"\n\s*\n", str(body_text)) if p.strip()]:
-            story.append(pdf["Paragraph"](str(para), styles["helios-ai_body"]))
+            story.append(pdf["Paragraph"](_clean_for_reportlab(str(para)), styles["helios-ai_body"]))
             story.append(pdf["Spacer"](1, 0.08 * pdf["inch"]))
         story.append(pdf["Spacer"](1, 0.18 * pdf["inch"]))
-        story.append(pdf["Paragraph"](closing, styles["helios-ai_body"]))
+        story.append(pdf["Paragraph"](_clean_for_reportlab(closing), styles["helios-ai_body"]))
         story.append(pdf["Spacer"](1, 0.3 * pdf["inch"]))
-        story.append(pdf["Paragraph"](signature, styles["helios-ai_body"]))
+        story.append(pdf["Paragraph"](_clean_for_reportlab(signature), styles["helios-ai_body"]))
     else:
         story.extend(_pdf_story_from_blocks(blocks, pdf, styles))
 

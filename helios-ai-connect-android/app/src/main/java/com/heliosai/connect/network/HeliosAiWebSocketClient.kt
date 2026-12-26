@@ -1,6 +1,8 @@
 package com.heliosai.connect.network
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.SystemClock
 import com.heliosai.connect.commands.DeviceCommandHandler
 import com.heliosai.connect.core.AgentStateStore
@@ -12,7 +14,10 @@ import com.heliosai.connect.core.DeviceCredential
 import com.heliosai.connect.core.DeviceSnapshot
 import com.heliosai.connect.core.GatewayEndpoint
 import com.heliosai.connect.core.PairingOffer
+import androidx.core.content.ContextCompat
 import com.heliosai.connect.pairing.PairingStorage
+import com.heliosai.connect.sync.SyncConsentStore
+import com.heliosai.connect.sync.SyncEngine
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.WebSocket
@@ -69,6 +74,7 @@ class HeliosAiWebSocketClient(
 
     fun disconnect() {
         authenticated = false
+        onUnauthenticated()
         manualDisconnect = true
         socket?.close(1000, "Disconnected by user")
         socket = null
@@ -99,6 +105,32 @@ class HeliosAiWebSocketClient(
         socket?.send(json.toString())
     }
 
+    private fun hasPermission(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+    /**
+     * SyncEngine sender. Returns false unless authenticated with a live
+     * socket, so queued items stay visibly pending instead of vanishing
+     * into a dead connection. True means handed to the socket only --
+     * SyncEngine still waits for the desktop SYNC_ACK.
+     */
+    private fun sendSync(type: String, requestId: String, payload: JSONObject): Boolean {
+        val activeSocket = socket ?: return false
+        if (!authenticated) return false
+        return activeSocket.send(
+            HeliosAiProtocol.envelope(type, payload, requestId = requestId).toString()
+        )
+    }
+
+    private fun onAuthenticated() {
+        SyncEngine.init(context)
+        SyncEngine.setSender { type, requestId, payload -> sendSync(type, requestId, payload) }
+    }
+
+    private fun onUnauthenticated() {
+        SyncEngine.setSender(null)
+    }
+
     private fun batterySnapshot(): Pair<Int, Boolean> {
         val battery = commandHandler.handle("get_battery", emptyMap()).data
         val percentage = (battery["percentage"] as? Int) ?: -1
@@ -117,17 +149,41 @@ class HeliosAiWebSocketClient(
             batteryPercentage = percentage,
             charging = charging,
             wifiEnabled = true,
-            capabilities = listOf(
-                "device_info",
-                "battery",
-                "flashlight",
-                "volume",
-                "media",
-                "launch_app",
-                "apps",
-                "open_url",
-                "wifi_state",
-            ),
+            capabilities = buildList {
+                addAll(
+                    listOf(
+                        "device_info",
+                        "battery",
+                        "flashlight",
+                        "volume",
+                        "media",
+                        "launch_app",
+                        "apps",
+                        "open_url",
+                        "wifi_state",
+                    )
+                )
+                // Sync capabilities are advertised only while the user has
+                // opted in AND the matching permission is granted.
+                val consent = SyncConsentStore(context)
+                if (consent.smsSyncEnabled && hasPermission(Manifest.permission.RECEIVE_SMS)) {
+                    add("sms_sync")
+                }
+                if (consent.locationSyncEnabled &&
+                    (hasPermission(Manifest.permission.ACCESS_FINE_LOCATION) ||
+                        hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION))
+                ) {
+                    add("location_sync")
+                }
+                if (consent.callScreeningEnabled) {
+                    add("call_screening")
+                }
+            },
+            permissions = buildList {
+                if (hasPermission(Manifest.permission.RECEIVE_SMS)) add("receive_sms")
+                if (hasPermission(Manifest.permission.ACCESS_FINE_LOCATION)) add("fine_location")
+                if (hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION)) add("coarse_location")
+            },
         )
     }
 
@@ -211,6 +267,7 @@ class HeliosAiWebSocketClient(
         // sending PAIR_APPROVED; re-authenticating would replace the
         // connection state and can orphan in-flight command futures.
         authenticated = true
+        onAuthenticated()
         AgentStateStore.setCredential(credential)
         AgentStateStore.setConnectionState(ConnectionState.CONNECTED)
         AgentStateStore.setStatus("Connected")
@@ -247,6 +304,7 @@ class HeliosAiWebSocketClient(
                         val expectedId = currentCredential?.deviceId
                         if (onlineId.isNotBlank() && (expectedId == null || onlineId == expectedId)) {
                             authenticated = true
+                            onAuthenticated()
                             AgentStateStore.setConnectionState(ConnectionState.CONNECTED)
                             AgentStateStore.setStatus("Connected")
                         }
@@ -255,6 +313,9 @@ class HeliosAiWebSocketClient(
                         AgentStateStore.addLog("Capabilities synced")
                     }
                     HeliosAiProtocol.EXECUTE -> handleCommandMessage(root)
+                    HeliosAiProtocol.SYNC_ACK -> {
+                        SyncEngine.onAck(root.optString("request_id"))
+                    }
                     HeliosAiProtocol.PING -> {
                         send(HeliosAiProtocol.envelope(HeliosAiProtocol.PONG, JSONObject().put("status", "ok"), requestId = root.optString("request_id")))
                     }
@@ -267,8 +328,20 @@ class HeliosAiWebSocketClient(
                         } else {
                             if (payload?.optString("error") == "Authentication failed.") {
                                 authenticated = false
+                                onUnauthenticated()
                             }
-                            AgentStateStore.setError(payload?.optString("error"))
+                            val errorRequestId = root.optString("request_id")
+                            if (SyncEngine.isPending(errorRequestId)) {
+                                // Desktop rejected a queued sync item: drop
+                                // it and surface why (no silent retry loop).
+                                SyncEngine.onRejected(
+                                    errorRequestId,
+                                    payload?.optString("error").orEmpty()
+                                        .ifBlank { "unknown error" },
+                                )
+                            } else {
+                                AgentStateStore.setError(payload?.optString("error"))
+                            }
                         }
                     }
                     HeliosAiProtocol.CHAT_MESSAGE -> {
@@ -293,6 +366,7 @@ class HeliosAiWebSocketClient(
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
             if (webSocket !== socket) return
             authenticated = false
+            onUnauthenticated()
             socket = null
             AgentStateStore.addLog("Socket closed: $code $reason")
             AgentStateStore.setConnectionState(ConnectionState.DISCONNECTED)
@@ -303,6 +377,7 @@ class HeliosAiWebSocketClient(
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: okhttp3.Response?) {
             if (webSocket !== socket) return
             authenticated = false
+            onUnauthenticated()
             socket = null
             AgentStateStore.addLog("Socket failure: ${t.message}")
             AgentStateStore.setConnectionState(ConnectionState.DISCONNECTED)

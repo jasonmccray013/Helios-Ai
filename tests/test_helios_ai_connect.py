@@ -53,7 +53,7 @@ def test_pairing_manager_returns_expiring_offer():
     pairing = PairingManager(ttl_seconds=120)
     offer = pairing.create_offer("192.168.1.20", 8765)
 
-    assert offer.service == "_HELIOS-AI._tcp.local."
+    assert offer.service == "_heliosai._tcp.local."
     assert offer.host == "192.168.1.20"
     assert len(offer.pairing_code) == 6
     assert pairing.get_offer(offer.pairing_token) is not None
@@ -69,6 +69,7 @@ def test_command_router_reports_offline_device(tmp_path: Path):
         platform="android",
         online=False,
         capabilities=["camera"],
+        expires_at="2999-01-01T00:00:00+00:00",
     )
     manager._devices[record.device_id] = record
     manager.save()

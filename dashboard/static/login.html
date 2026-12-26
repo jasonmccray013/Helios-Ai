@@ -166,6 +166,9 @@
           body: JSON.stringify({ device_token: devTok }),
         });
         const d = await r.json();
+        if (!d.ok && d.error) {
+          document.getElementById('err').textContent = d.error;
+        }
         if (d.ok && d.token) {
           sessionStorage.setItem('helios-ai_key', d.key);
           sessionStorage.setItem('helios-ai_token', d.token);
@@ -173,7 +176,8 @@
           return;
         }
       } catch (_) {}
-      // Device token rejected (server restarted) — clear it and show normal form
+      // Device token rejected (revoked, expired, or server restarted)
+      // — clear it and show the normal form with the server's reason
       localStorage.removeItem('helios-ai_device_token');
       document.getElementById('reconnecting').style.display = 'none';
     })();

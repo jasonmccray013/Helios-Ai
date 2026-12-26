@@ -16,13 +16,14 @@ import uvicorn
 from .authentication import constant_time_equals
 from .capability_manager import CapabilityManager
 from .command_router import CommandRouter
-from .device_manager import DeviceManager
+from .device_manager import DEFAULT_DEVICE_TTL_SECONDS, DeviceManager
 from .discovery import GatewayDiscovery, local_ip
 from .models import PairingOffer
 from .pairing import PairingManager
 from .protocol import ProtocolTypes, build_message, validate_message, now_iso, new_request_id
 from .websocket import ConnectionHub
 from .mobile_portal import get_mobile_portal_html
+from .sync_store import SyncStore, validate_sync_payload
 
 
 def _default_config_path(base_dir: Path) -> Path:
@@ -42,6 +43,10 @@ class HeliosAiGatewayConfig:
     service_name: str = "_heliosai._tcp.local."
     pairing_ttl_seconds: int = 300
     request_timeout_seconds: int = 30
+    # Absolute lifetime of a paired-device credential. After this the
+    # device gets DEVICE_EXPIRED and must re-pair; there is no silent
+    # renewal, so a stolen secret has a bounded useful life.
+    device_ttl_seconds: int = DEFAULT_DEVICE_TTL_SECONDS
     admin_token: str = ""
     config_path: Path | None = None
     registry_path: Path | None = None
@@ -57,6 +62,7 @@ class HeliosAiGatewayConfig:
             "service_name": "_heliosai._tcp.local.",
             "pairing_ttl_seconds": 300,
             "request_timeout_seconds": 30,
+            "device_ttl_seconds": DEFAULT_DEVICE_TTL_SECONDS,
         }
         config_path = _default_config_path(base_dir)
         if config_path.exists():
@@ -77,6 +83,7 @@ class HeliosAiGatewayConfig:
             service_name=str(data.get("service_name", "_heliosai._tcp.local.")),
             pairing_ttl_seconds=int(data.get("pairing_ttl_seconds", 300)),
             request_timeout_seconds=int(data.get("request_timeout_seconds", 30)),
+            device_ttl_seconds=int(data.get("device_ttl_seconds", DEFAULT_DEVICE_TTL_SECONDS)),
             admin_token=str(os.environ.get("HELIOS_GATEWAY_ADMIN_TOKEN") or ""),
             config_path=config_path,
             registry_path=_default_registry_path(base_dir),
@@ -91,6 +98,7 @@ class HeliosAiGatewayConfig:
             "service_name": self.service_name,
             "pairing_ttl_seconds": self.pairing_ttl_seconds,
             "request_timeout_seconds": self.request_timeout_seconds,
+            "device_ttl_seconds": self.device_ttl_seconds,
         }
 
     def save(self) -> None:
@@ -104,7 +112,10 @@ class HeliosAiGateway:
     def __init__(self, base_dir: Path, config: HeliosAiGatewayConfig | None = None):
         self.base_dir = Path(base_dir)
         self.config = config or HeliosAiGatewayConfig.load(self.base_dir)
-        self.device_manager = DeviceManager(self.config.registry_path or _default_registry_path(self.base_dir))
+        self.device_manager = DeviceManager(
+            self.config.registry_path or _default_registry_path(self.base_dir),
+            device_ttl_seconds=self.config.device_ttl_seconds,
+        )
         self.capability_manager = CapabilityManager()
         self.hub = ConnectionHub()
         self.command_router = CommandRouter(self.device_manager, self.hub, self.capability_manager)
@@ -116,6 +127,13 @@ class HeliosAiGateway:
         self._log: list[dict[str, Any]] = []
         self._pending_requests: dict[str, dict[str, Any]] = {}
         self.on_chat_message = None
+        # Phone sync (SMS / location / screened calls): in-memory only.
+        # Optional desktop hooks, called with the stored record dict:
+        # on_sms_received, on_location_update, on_call_screened.
+        self.sync_store = SyncStore()
+        self.on_sms_received = None
+        self.on_location_update = None
+        self.on_call_screened = None
         self.app = self._build_app()
 
     def is_running(self) -> bool:
@@ -323,6 +341,29 @@ class HeliosAiGateway:
         self._append_log("PAIR_REJECTED", pending_id=pending_id)
         return True
 
+    async def revoke_device(self, device_or_target: str) -> dict[str, Any]:
+        """Revoke a paired device by id or unambiguous name and cut its
+        live socket. Explicit error codes; never a fake success."""
+        query = str(device_or_target or "").strip()
+        record = self.device_manager.get(query)
+        if record is None:
+            matches = self.device_manager.resolve(query)
+            if len(matches) == 1:
+                record = matches[0]
+            elif len(matches) > 1:
+                return {
+                    "success": False,
+                    "error": "Multiple devices matched the request.",
+                    "error_code": "MULTIPLE_DEVICES",
+                    "matches": [item.to_dict() for item in matches],
+                }
+        if record is None:
+            return {"success": False, "error": "Device not found.", "error_code": "DEVICE_NOT_FOUND"}
+        self.device_manager.revoke(record.device_id)
+        disconnected = await self.hub.close_device(record.device_id, reason="Device revoked.")
+        self._append_log("DEVICE_REVOKED", device_id=record.device_id, name=record.name)
+        return {"success": True, "revoked": True, "disconnected": disconnected, "device": record.to_dict()}
+
     async def route_command(self, target: str, action: str, parameters: dict[str, Any] | None = None) -> dict[str, Any]:
         return await self.command_router.route(target, action, parameters or {}, timeout=self.config.request_timeout_seconds)
 
@@ -415,18 +456,44 @@ class HeliosAiGateway:
         @app.post("/gateway/devices/{device_id}/revoke", dependencies=admin)
         async def revoke_device(device_id: str):
             if not self.device_manager.revoke(device_id):
-                return JSONResponse({"ok": False, "error": "Device not found."}, status_code=404)
-            await self.hub.close_device(device_id, reason="Device revoked.")
+                return JSONResponse(
+                    {"ok": False, "error": "Device not found.", "error_code": "DEVICE_NOT_FOUND"},
+                    status_code=404,
+                )
+            # Close the live socket too: revocation must cut an already
+            # connected device, not just future logins.
+            disconnected = await self.hub.close_device(device_id, reason="Device revoked.")
             self._append_log("DEVICE_REVOKED", device_id=device_id)
-            return {"ok": True}
+            record = self.device_manager.get(device_id)
+            return {
+                "ok": True,
+                "revoked": True,
+                "disconnected": disconnected,
+                "device": record.to_dict() if record else None,
+            }
 
         @app.post("/gateway/devices/{device_id}/forget", dependencies=admin)
         async def forget_device(device_id: str):
             if not self.device_manager.remove(device_id):
-                return JSONResponse({"ok": False, "error": "Device not found."}, status_code=404)
+                return JSONResponse(
+                    {"ok": False, "error": "Device not found.", "error_code": "DEVICE_NOT_FOUND"},
+                    status_code=404,
+                )
             await self.hub.close_device(device_id, reason="Device forgotten.")
             self._append_log("DEVICE_FORGOTTEN", device_id=device_id)
             return {"ok": True}
+
+        @app.get("/gateway/sync/sms", dependencies=admin)
+        async def sync_sms():
+            return {"ok": True, "messages": self.sync_store.sms()}
+
+        @app.get("/gateway/sync/location", dependencies=admin)
+        async def sync_location():
+            return {"ok": True, "locations": self.sync_store.locations()}
+
+        @app.get("/gateway/sync/calls", dependencies=admin)
+        async def sync_calls():
+            return {"ok": True, "calls": self.sync_store.calls()}
 
         @app.get("/gateway/logs", dependencies=admin)
         async def logs():
@@ -498,14 +565,22 @@ class HeliosAiGateway:
                         claimed_id = str(payload.get("device_id") or "").strip()
                         secret = str(payload.get("device_secret") or payload.get("secret") or "").strip()
                         if claimed_id and secret:
-                            record = self.device_manager.authenticate(
+                            record, auth_error = self.device_manager.authenticate_with_status(
                                 claimed_id,
                                 secret,
                                 ip=websocket.client.host if websocket.client else "",
                             )
                             if record is None:
                                 device_id = ""
-                                await websocket.send_json(build_message(ProtocolTypes.ERROR, {"error": "Authentication failed."}, request_id=request_id))
+                                detail = {
+                                    "DEVICE_REVOKED": "This device has been revoked. Re-pair it to restore access.",
+                                    "DEVICE_EXPIRED": "This device's pairing has expired. Re-pair it to restore access.",
+                                }.get(auth_error, "Authentication failed.")
+                                await websocket.send_json(build_message(
+                                    ProtocolTypes.ERROR,
+                                    {"error": detail, "error_code": auth_error or "AUTH_FAILED"},
+                                    request_id=request_id,
+                                ))
                                 continue
                             device_id = record.device_id
                             await self.hub.register(websocket, device_id)
@@ -516,7 +591,11 @@ class HeliosAiGateway:
                             continue
                         if msg_type == ProtocolTypes.AUTHENTICATE:
                             device_id = ""
-                            await websocket.send_json(build_message(ProtocolTypes.ERROR, {"error": "Authentication failed."}, request_id=request_id))
+                            await websocket.send_json(build_message(
+                                ProtocolTypes.ERROR,
+                                {"error": "Authentication failed.", "error_code": "AUTH_FAILED"},
+                                request_id=request_id,
+                            ))
                             continue
                         if payload.get("pairing_token") or payload.get("pairing_code"):
                             result = await self._pair_device(payload, websocket)
@@ -561,8 +640,35 @@ class HeliosAiGateway:
                         continue
 
                     if not authenticated:
-                        await websocket.send_json(build_message(ProtocolTypes.ERROR, {"error": "Authentication required."}, request_id=request_id))
+                        await websocket.send_json(build_message(
+                            ProtocolTypes.ERROR,
+                            {"error": "Authentication required.", "error_code": "AUTH_REQUIRED"},
+                            request_id=request_id,
+                        ))
                         continue
+
+                    access_error = self.device_manager.access_error(
+                        self.device_manager.get(device_id)
+                    )
+                    if access_error:
+                        detail = (
+                            "This device has been revoked. Re-pair it to restore access."
+                            if access_error == "DEVICE_REVOKED"
+                            else "This device's pairing has expired. Re-pair it to restore access."
+                        )
+                        await websocket.send_json(build_message(
+                            ProtocolTypes.ERROR,
+                            {"error": detail, "error_code": access_error},
+                            request_id=request_id,
+                        ))
+                        self.device_manager.mark_offline(device_id)
+                        await self.hub.unregister(websocket)
+                        device_id = ""
+                        try:
+                            await websocket.close(code=4003, reason=detail)
+                        except Exception:
+                            pass
+                        break
 
                     if msg_type == ProtocolTypes.RESULT:
                         await self.hub.resolve_pending(device_id, request_id, payload)
@@ -570,6 +676,61 @@ class HeliosAiGateway:
 
                     if msg_type == ProtocolTypes.ERROR:
                         await self.hub.reject_pending(device_id, request_id, str(payload.get("error") or "Unknown error"))
+                        continue
+
+                    if msg_type in (
+                        ProtocolTypes.SMS_RECEIVED,
+                        ProtocolTypes.LOCATION_UPDATE,
+                        ProtocolTypes.CALL_SCREENED,
+                    ):
+                        # Authenticated devices only (gate above). The phone
+                        # keeps the item queued until SYNC_ACK, so ack only
+                        # after the record is stored; reject invalid payloads
+                        # with ERROR so the phone drops + surfaces them
+                        # instead of retrying a poison message forever.
+                        fields, sync_error = validate_sync_payload(msg_type, payload)
+                        if fields is None:
+                            await websocket.send_json(
+                                build_message(ProtocolTypes.ERROR, {"error": sync_error}, request_id=request_id)
+                            )
+                            continue
+                        entry = self.sync_store.record(
+                            msg_type, device_id, fields, request_id=request_id
+                        )
+                        if entry is None:
+                            # Duplicate re-send after a lost ack: ack again
+                            # so the phone clears its outbox, store nothing.
+                            await websocket.send_json(
+                                build_message(
+                                    ProtocolTypes.SYNC_ACK,
+                                    {"acked_type": msg_type, "duplicate": True},
+                                    request_id=request_id,
+                                )
+                            )
+                            continue
+                        # Metadata only in the log: no SMS bodies, no numbers.
+                        self._append_log(
+                            "SYNC_" + msg_type.upper(),
+                            device_id=device_id,
+                            body_chars=len(fields["body"]) if msg_type == ProtocolTypes.SMS_RECEIVED else None,
+                        )
+                        hook = {
+                            ProtocolTypes.SMS_RECEIVED: self.on_sms_received,
+                            ProtocolTypes.LOCATION_UPDATE: self.on_location_update,
+                            ProtocolTypes.CALL_SCREENED: self.on_call_screened,
+                        }[msg_type]
+                        if hook is not None:
+                            try:
+                                hook(entry)
+                            except Exception:
+                                pass
+                        await websocket.send_json(
+                            build_message(
+                                ProtocolTypes.SYNC_ACK,
+                                {"acked_type": msg_type},
+                                request_id=request_id,
+                            )
+                        )
                         continue
 
                     if msg_type == ProtocolTypes.EVENT:

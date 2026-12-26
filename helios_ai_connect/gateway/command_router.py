@@ -9,6 +9,22 @@ from .protocol import ProtocolTypes, build_message, new_request_id
 from .websocket import ConnectionHub
 
 
+#: Actions the gateway refuses outright, before any device lookup.
+#: unlock_phone is deliberately NOT implemented (see README "Security
+#: notes"): it would require storing the phone's lock PIN on the desktop
+#: and replaying it over a plaintext LAN socket via accessibility
+#: automation, which weakens the phone's lock screen to the strength of
+#: LAN access. Refusing here means no client build can re-enable it by
+#: advertising the capability.
+REFUSED_ACTIONS = {
+    "unlock_phone": (
+        "Remote phone unlock is not implemented: it would require storing "
+        "and replaying the lock-screen PIN, which weakens device security. "
+        "Unlock the phone on the phone."
+    ),
+}
+
+
 class CommandRouter:
     def __init__(self, device_manager: DeviceManager, hub: ConnectionHub, capability_manager: CapabilityManager):
         self.device_manager = device_manager
@@ -17,6 +33,15 @@ class CommandRouter:
 
     async def route(self, target: str, action: str, parameters: dict[str, Any] | None = None, *, timeout: float = 30.0) -> dict[str, Any]:
         parameters = dict(parameters or {})
+        refused = REFUSED_ACTIONS.get(str(action or "").strip().lower())
+        if refused:
+            return {
+                "success": False,
+                "device": target,
+                "action": action,
+                "error": refused,
+                "error_code": "NOT_IMPLEMENTED",
+            }
         matches = self.device_manager.resolve(target)
         if not matches:
             return {
@@ -36,13 +61,21 @@ class CommandRouter:
                 "matches": [item.to_dict() for item in matches],
             }
         device = matches[0]
-        if device.revoked:
+        access_error = self.device_manager.access_error(device)
+        if access_error:
+            detail = (
+                f"Device '{device.name}' has been revoked. Re-pair it to restore access."
+                if access_error == "DEVICE_REVOKED"
+                else f"Pairing for '{device.name}' expired at {device.expires_at}. Re-pair it to restore access."
+            )
             return {
                 "success": False,
                 "device": device.device_id,
                 "action": action,
-                "error": f"Device '{device.name}' has been revoked.",
-                "error_code": "DEVICE_REVOKED",
+                "error": detail,
+                "error_code": access_error,
+                "expires_at": device.expires_at,
+                "revoked_at": device.revoked_at,
             }
         conn = await self.hub.get(device.device_id)
         if not device.online and conn is None:

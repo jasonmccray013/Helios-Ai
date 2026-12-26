@@ -13,6 +13,16 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- In-app updater: hand a verified APK to the system installer. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Phone -> desktop sync. All runtime-requested only after the user
+         flips the matching opt-in toggle in SyncSettingsCard; declaring a
+         permission here grants nothing by itself.
+         RECEIVE_SMS: incoming-SMS sync (read-only; never sends/aborts SMS).
+         Location is foreground-only: ACCESS_BACKGROUND_LOCATION is
+         deliberately NOT declared. -->
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
 
     <queries>
         <intent>
@@ -41,10 +51,38 @@
             </intent-filter>
         </activity>
 
+        <!-- The location type is only passed to startForeground() while
+             location sync is opted in and permission is granted; see
+             HeliosAiConnectForegroundService.enterForeground(). -->
         <service
             android:name=".HeliosAiConnectForegroundService"
             android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:foregroundServiceType="dataSync|location" />
+
+        <!-- Incoming SMS sync. BROADCAST_SMS permission means only the
+             system can deliver this broadcast; the receiver additionally
+             re-checks user opt-in + RECEIVE_SMS grant on every message. -->
+        <receiver
+            android:name=".sync.SmsReceiver"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter android:priority="0">
+                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Call screening. Inert until the user grants this app the
+             ROLE_CALL_SCREENING role (API 29+); default decision is
+             allow-all unless a number matches the user's blocklist. -->
+        <service
+            android:name=".sync.HeliosCallScreeningService"
+            android:exported="true"
+            android:label="Helios-Ai call screening"
+            android:permission="android.permission.BIND_SCREENING_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.CallScreeningService" />
+            </intent-filter>
+        </service>
             
         <service
             android:name=".accessibility.HeliosAiAccessibilityService"

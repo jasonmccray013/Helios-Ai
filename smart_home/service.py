@@ -141,7 +141,7 @@ class SmartHomeService:
         self._storage.forget_device(device_id)
         self._storage.log_activity(device["name"], "Device forgotten.")
 
-    def restart_device(self, device_id: str) -> None:
+    def restart_device(self, device_id: str) -> bool:
         device = self._storage.get_device(device_id)
         if not device:
             raise ValueError("Device not found.")
@@ -150,10 +150,16 @@ class SmartHomeService:
         runtime_device = dict(device)
         runtime_device["provider_credentials"] = (account or {}).get("credentials", {})
         try:
-            provider.execute(runtime_device, "restart", {})
-        except Exception:
-            pass
-        self._storage.log_activity(device["name"], "Restart command sent.")
+            result = provider.execute(runtime_device, "restart", {})
+        except Exception as exc:
+            # Never log a restart that did not happen (e.g. Home Assistant
+            # entities have no restart service).
+            self._storage.log_activity(device["name"], f"Restart failed: {exc}")
+            return False
+        self._storage.log_activity(
+            device["name"], str(result.get("detail") or "Restart command sent.")
+        )
+        return True
 
     def voice_state_for_command(self, command: str) -> list[tuple[str, str]]:
         text = (command or "").strip()
@@ -207,6 +213,7 @@ class SmartHomeService:
             device_id = str(device["id"])
             # handle sequence mode: power cycling
             if sequence_mode == "power_cycle":
+                failures = 0
                 for i in range(repeat_count):
                     try:
                         # off
@@ -216,8 +223,14 @@ class SmartHomeService:
                         self.execute_device_action(device_id, "power", {"is_on": True})
                         time.sleep(0.3)
                     except Exception:
-                        pass
-                results.append(f"Power-cycled {device.get('name')} {repeat_count} time(s)")
+                        failures += 1
+                if failures:
+                    results.append(
+                        f"Power-cycling {device.get('name')} failed "
+                        f"{failures} of {repeat_count} time(s)"
+                    )
+                else:
+                    results.append(f"Power-cycled {device.get('name')} {repeat_count} time(s)")
                 continue
 
             # normal / repeated toggle if requested
@@ -309,6 +322,8 @@ class SmartHomeService:
             "fan": ("fan", "ceiling fan", "table fan"),
             "light": ("light", "lights", "bulb", "lamp"),
             "plug": ("plug", "socket", "switch", "outlet"),
+            # Climate entities (e.g. Home Assistant) are stored as "ac".
+            "ac": ("thermostat", "climate", "air conditioner", "hvac"),
         }
         type_devices = []
         for device_type, keywords in type_hits.items():

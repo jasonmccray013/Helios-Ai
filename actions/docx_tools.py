@@ -2,7 +2,11 @@
 docx_tools.py - Helios-Ai Word / DOCX support
 
 Provides dedicated creation, editing, extraction, summarization, and opening
-workflows for editable Word documents.
+workflows for editable Word documents. Actions: create, create_letter
+(letter), create_report (report), read, extract_text (extract), append,
+replace_text (replace), add_heading (heading), add_bullets (bullets),
+reformat, summarize/analyze, open. Edit/read actions require file_path and
+return an explicit error without one; unknown actions never fake success.
 """
 
 from __future__ import annotations
@@ -46,7 +50,8 @@ def _resolve_output_path(output_path: str | None, title: str, ext: str, fallback
     return DEFAULT_OUTPUT_DIR / f"{_sanitize_filename(title, fallback_name)}{ext}"
 
 
-def _open_file(path: Path) -> None:
+def _open_file(path: Path) -> bool:
+    """Launch the system handler; True only if the launch itself succeeded."""
     try:
         if os.name == "nt":
             subprocess.Popen(["cmd.exe", "/c", "start", "", str(path)], shell=True)
@@ -54,8 +59,9 @@ def _open_file(path: Path) -> None:
             subprocess.Popen(["open", str(path)])
         else:
             subprocess.Popen(["xdg-open", str(path)])
+        return True
     except Exception:
-        pass
+        return False
 
 
 def _get_api_key() -> str:
@@ -212,6 +218,7 @@ def _replace_text_in_runs(doc, replacements: dict[str, str]) -> int:
     if not replacements:
         return changed
     for paragraph in doc.paragraphs:
+        paragraph_changed = False
         for run in paragraph.runs:
             original = run.text
             updated = original
@@ -221,11 +228,34 @@ def _replace_text_in_runs(doc, replacements: dict[str, str]) -> int:
             if updated != original:
                 run.text = updated
                 changed += 1
-    for table in doc.tables:
+                paragraph_changed = True
+        if not paragraph_changed:
+            # The match may be split across runs ("Al" + "pha"); fall back
+            # to paragraph-level replacement for this paragraph only.
+            text = paragraph.text
+            updated = text
+            for old, new in replacements.items():
+                if old:
+                    updated = updated.replace(old, str(new))
+            if updated != text:
+                paragraph.text = updated
+                changed += 1
+    for table in getattr(doc, "tables", []):
         for row in table.rows:
             for cell in row.cells:
                 changed += _replace_text_in_runs(cell, replacements) if hasattr(cell, "paragraphs") else 0
+    for section in getattr(doc, "sections", []):
+        for part in (getattr(section, "header", None), getattr(section, "footer", None)):
+            if part is not None and hasattr(part, "paragraphs"):
+                changed += _replace_text_in_runs(part, replacements)
     return changed
+
+
+def _safe_level(value, default: int = 1) -> int:
+    try:
+        return max(1, min(int(value), 3))
+    except (TypeError, ValueError):
+        return default
 
 
 def _append_sections(doc, sections):
@@ -235,10 +265,10 @@ def _append_sections(doc, sections):
         heading = (section.get("heading") or section.get("title") or "").strip()
         body = section.get("body") or section.get("content") or ""
         bullets = section.get("bullets") or []
-        level = int(section.get("level") or 1)
+        level = _safe_level(section.get("level"))
 
         if heading:
-            doc.add_heading(heading, level=max(1, min(level, 3)))
+            doc.add_heading(heading, level=level)
 
         if isinstance(body, list):
             for item in body:
@@ -362,38 +392,74 @@ def _load_doc(path: Path):
     return Document(path)
 
 
+_WORD_ACTION_ALIASES = {
+    "letter": "create_letter",
+    "report": "create_report",
+    "extract": "extract_text",
+    "replace": "replace_text",
+    "heading": "add_heading",
+    "bullets": "add_bullets",
+    "open_file": "open",
+    "launch": "open",
+    "inspect": "read",
+    "add": "append",
+    "edit": "append",
+}
+
+_WORD_CREATE_ACTIONS = {"create", "create_letter", "create_report"}
+_WORD_SOURCE_ACTIONS = {
+    "read", "extract_text", "summarize", "analyze", "append",
+    "replace_text", "add_heading", "add_bullets", "reformat", "open",
+}
+_WORD_SUPPORTED_ACTIONS = _WORD_CREATE_ACTIONS | _WORD_SOURCE_ACTIONS
+
+
 def word_document(parameters: dict, player=None, speak=None) -> str:
-    params = parameters or {}
-    action = (params.get("action") or "create").lower().strip()
-    file_path_str = (params.get("file_path") or "").strip()
-    output_path_str = (params.get("output_path") or "").strip() or None
-    title = (params.get("title") or params.get("subject") or "Helios-Ai Document").strip()
-    doc_type = (params.get("doc_type") or params.get("template") or "").lower().strip()
+    params = dict(parameters or {})
+    action = str(params.get("action") or "create").lower().strip()
+    action = _WORD_ACTION_ALIASES.get(action, action)
+    file_path_str = str(params.get("file_path") or "").strip()
+    output_path_str = str(params.get("output_path") or "").strip() or None
+    title = str(params.get("title") or params.get("subject") or "Helios-Ai Document").strip()
+    doc_type = str(params.get("doc_type") or params.get("template") or "").lower().strip()
 
-    source_path = Path(file_path_str) if file_path_str else None
-    if source_path and source_path.suffix.lower() == ".doc":
-        return "Legacy .doc files are not supported directly. Please convert the file to .docx first."
+    if action not in _WORD_SUPPORTED_ACTIONS:
+        return (
+            f"Unknown Word action: '{action}'. Try: create, create_letter, "
+            "create_report, read, summarize, extract_text, append, "
+            "replace_text, add_heading, add_bullets, reformat, open"
+        )
 
-    if action in {"open", "open_file", "launch"}:
-        if not source_path:
-            return "Please provide file_path for the DOCX file to open."
+    # Create actions always start a fresh document; a file_path left over
+    # from an uploaded/current file must not be appended to.
+    source_path = None
+    if action in _WORD_SOURCE_ACTIONS:
+        if not file_path_str:
+            return f"Please provide file_path for the DOCX file to {action.replace('_', ' ')}."
+        source_path = Path(file_path_str).expanduser()
+        if source_path.suffix.lower() == ".doc":
+            return "Legacy .doc files are not supported directly. Please convert the file to .docx first."
         if not source_path.exists():
             return f"File not found: {source_path}"
-        _open_file(source_path)
-        return f"Opened {source_path.name} successfully."
 
-    if source_path and not source_path.exists():
-        return f"File not found: {source_path}"
+    if action == "open":
+        if _open_file(source_path):
+            return f"Opened {source_path.name} successfully."
+        return f"Could not open {source_path.name}: no system handler could be launched."
 
-    if action in {"read", "inspect"} and source_path:
+    if action == "read":
         try:
             doc = _load_doc(source_path)
             text = _extract_doc_text(doc)
-            return text[:8000] if text else "The document appears to be empty."
+            if not text:
+                return "The document appears to be empty."
+            if len(text) > 8000:
+                return text[:8000] + "\n\n[Truncated at 8000 characters; use extract_text for the full text.]"
+            return text
         except Exception as e:
             return f"Read failed: {e}"
 
-    if action in {"extract_text"} and source_path:
+    if action == "extract_text":
         try:
             doc = _load_doc(source_path)
             text = _extract_doc_text(doc)
@@ -406,7 +472,7 @@ def word_document(parameters: dict, player=None, speak=None) -> str:
         except Exception as e:
             return f"Extract failed: {e}"
 
-    if action in {"summarize", "analyze"} and source_path:
+    if action in {"summarize", "analyze"}:
         try:
             doc = _load_doc(source_path)
             text = _extract_doc_text(doc)
@@ -431,101 +497,91 @@ def word_document(parameters: dict, player=None, speak=None) -> str:
 
     Document, WD_ALIGN_PARAGRAPH, Inches, Pt, RGBColor = _import_docx()
 
-    if action in {"append", "add", "edit", "replace_text", "add_heading", "add_bullets", "reformat", "create", "create_letter", "create_report"}:
-        if source_path and source_path.exists():
-            doc = Document(source_path)
-        else:
-            doc = Document()
-            _set_document_defaults(doc)
+    created_new = action in _WORD_CREATE_ACTIONS or action == "reformat"
+    if action in _WORD_CREATE_ACTIONS:
+        doc = Document()
+    else:
+        doc = Document(source_path)
 
-        _set_document_defaults(doc)
-        _set_core_props(doc, title=title, author=params.get("author"), subject=params.get("subject"))
-
-        created_new = not source_path or not source_path.exists()
-        target_path = _docx_result_path(source_path if not created_new else None, action, output_path_str, title)
-
-        if action == "create_letter" or doc_type == "letter":
-            _create_letter(doc, params)
-        elif action == "create_report" or doc_type == "report":
-            _create_report(doc, params)
-        elif action == "create":
-            _create_generic(doc, params)
-        elif action == "reformat":
-            if source_path and source_path.exists():
-                existing_text = _extract_doc_text(doc)
-                doc = Document()
-                _set_document_defaults(doc)
-                _set_core_props(doc, title=title or source_path.stem, author=params.get("author"), subject=params.get("subject"))
-                _apply_title_block(doc, title or source_path.stem, params.get("subtitle"))
-                for para in [p.strip() for p in re.split(r"\n\s*\n", existing_text) if p.strip()]:
-                    _add_paragraph(doc, para)
-            else:
-                _create_generic(doc, params)
-        else:
-            if action in {"replace_text"}:
-                replacements = _parse_json_arg(params.get("replacements"), None)
-                if not isinstance(replacements, dict):
-                    old = params.get("find") or params.get("search")
-                    new = params.get("replace") or params.get("replacement") or ""
-                    replacements = {str(old): str(new)} if old else {}
-                changed = _replace_text_in_runs(doc, replacements or {})
-                if changed == 0 and replacements:
-                    # fallback for simple documents: replace paragraph text without
-                    # forcing a rewrite when there is no run-level match.
-                    for paragraph in doc.paragraphs:
-                        text = paragraph.text
-                        updated = text
-                        for old, new in replacements.items():
-                            if old:
-                                updated = updated.replace(old, str(new))
-                        if updated != text:
-                            paragraph.text = updated
-                            changed += 1
-                if not changed:
-                    return "No matching text was found to replace."
-
-            if action in {"add_heading"}:
-                heading = (params.get("heading") or params.get("text") or params.get("content") or "").strip()
-                if not heading:
-                    return "Please provide a heading to add."
-                level = int(params.get("level") or 1)
-                doc.add_heading(heading, level=max(1, min(level, 3)))
-
-            if action in {"add_bullets"}:
-                items = _normalize_list(params.get("bullets") or params.get("items") or params.get("content"))
-                if not items:
-                    return "Please provide bullet items."
-                _append_bullets(doc, items)
-
-            if action in {"append", "add", "edit"}:
-                heading = (params.get("heading") or "").strip()
-                level = int(params.get("level") or 1)
-                if heading:
-                    doc.add_heading(heading, level=max(1, min(level, 3)))
-
-                body = params.get("content") or params.get("body") or ""
-                paragraphs = _normalize_list(params.get("paragraphs"))
-                bullets = _normalize_list(params.get("bullets"))
-                numbered = _normalize_list(params.get("numbered"))
-
-                if paragraphs:
-                    for para in paragraphs:
-                        _add_paragraph(doc, str(para))
-                elif body:
-                    for para in [p.strip() for p in re.split(r"\n\s*\n", str(body)) if p.strip()]:
-                        _add_paragraph(doc, para)
-
-                if bullets:
-                    _append_bullets(doc, bullets)
-                if numbered:
-                    _append_numbered(doc, numbered)
-
-        doc.save(target_path)
-        if params.get("open_after", True):
-            _open_file(target_path)
-        return f"Word document created: {target_path}"
-
-    return (
-        "Unknown Word action. Try: create, create_letter, create_report, read, summarize, "
-        "extract_text, append, replace_text, add_heading, add_bullets, reformat, open"
+    _set_document_defaults(doc)
+    _set_core_props(doc, title=title, author=params.get("author"), subject=params.get("subject"))
+    target_path = _docx_result_path(
+        None if action in _WORD_CREATE_ACTIONS else source_path,
+        action, output_path_str, title,
     )
+
+    if action == "create_letter" or (action == "create" and doc_type == "letter"):
+        _create_letter(doc, params)
+    elif action == "create_report" or (action == "create" and doc_type == "report"):
+        _create_report(doc, params)
+    elif action == "create":
+        _create_generic(doc, params)
+    elif action == "reformat":
+        existing_text = _extract_doc_text(doc)
+        if not existing_text.strip():
+            return "The document appears to be empty; nothing to reformat."
+        doc = Document()
+        _set_document_defaults(doc)
+        _set_core_props(doc, title=title or source_path.stem, author=params.get("author"), subject=params.get("subject"))
+        _apply_title_block(doc, title or source_path.stem, params.get("subtitle"))
+        for para in [p.strip() for p in re.split(r"\n\s*\n", existing_text) if p.strip()]:
+            heading_match = re.match(r"^(#{1,3})\s+(.*)$", para)
+            if heading_match:
+                doc.add_heading(heading_match.group(2).strip(), level=len(heading_match.group(1)))
+            else:
+                _add_paragraph(doc, para)
+    else:
+        if action == "replace_text":
+            replacements = _parse_json_arg(params.get("replacements"), None)
+            if not isinstance(replacements, dict):
+                old = params.get("find") or params.get("search")
+                new = params.get("replace") or params.get("replacement") or ""
+                replacements = {str(old): str(new)} if old else {}
+            changed = _replace_text_in_runs(doc, replacements or {})
+            if not changed:
+                return "No matching text was found to replace."
+
+        if action == "add_heading":
+            heading = (params.get("heading") or params.get("text") or params.get("content") or "").strip()
+            if not heading:
+                return "Please provide a heading to add."
+            doc.add_heading(heading, level=_safe_level(params.get("level")))
+
+        if action == "add_bullets":
+            items = _normalize_list(params.get("bullets") or params.get("items") or params.get("content"))
+            if not items:
+                return "Please provide bullet items."
+            _append_bullets(doc, items)
+
+        if action == "append":
+            heading = str(params.get("heading") or "").strip()
+            if heading:
+                doc.add_heading(heading, level=_safe_level(params.get("level")))
+
+            body = params.get("content") or params.get("body") or ""
+            paragraphs = _normalize_list(params.get("paragraphs"))
+            bullets = _normalize_list(params.get("bullets"))
+            numbered = _normalize_list(params.get("numbered"))
+
+            if paragraphs:
+                for para in paragraphs:
+                    _add_paragraph(doc, str(para))
+            elif body:
+                for para in [p.strip() for p in re.split(r"\n\s*\n", str(body)) if p.strip()]:
+                    _add_paragraph(doc, para)
+
+            if bullets:
+                _append_bullets(doc, bullets)
+            if numbered:
+                _append_numbered(doc, numbered)
+            if not (heading or paragraphs or str(body).strip() or bullets or numbered):
+                return (
+                    "Nothing to append: provide content/body, paragraphs, "
+                    "bullets, numbered items, or a heading."
+                )
+
+    doc.save(target_path)
+    if params.get("open_after", True):
+        _open_file(target_path)
+    verb = "created" if created_new else "updated"
+    return f"Word document {verb}: {target_path}"

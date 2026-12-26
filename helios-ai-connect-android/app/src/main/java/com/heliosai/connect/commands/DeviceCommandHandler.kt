@@ -27,7 +27,6 @@ class DeviceCommandHandler(private val context: Context) {
             "open_url" -> openUrl(parameters)
             "volume_get" -> volumeGet()
             "volume_set" -> volumeSet(parameters)
-            "unlock_phone" -> unlockPhone(parameters)
             "file_list" -> fileList(parameters)
             "file_read" -> fileRead(parameters)
             "file_write" -> fileWrite(parameters)
@@ -200,22 +199,11 @@ class DeviceCommandHandler(private val context: Context) {
         return CommandResult(true, data = mapOf("stream" to "music", "percentage" to clamped, "current" to level, "max" to max))
     }
 
-    private fun unlockPhone(parameters: Map<String, Any?>): CommandResult {
-        val pin = parameters["pin"]?.toString()
-        if (pin.isNullOrBlank()) {
-            return CommandResult(false, errorCode = "MISSING_PIN", error = "PIN is required to unlock phone.")
-        }
-        val service = com.heliosai.connect.accessibility.HeliosAiAccessibilityService.instance
-        if (service == null) {
-            return CommandResult(false, errorCode = "ACCESSIBILITY_DISABLED", error = "Helios-Ai Accessibility Service is not enabled.")
-        }
-        val success = service.unlockPhone(pin)
-        return if (success) {
-            CommandResult(true, data = mapOf("message" to "Unlock sequence initiated."))
-        } else {
-            CommandResult(false, errorCode = "UNLOCK_FAILED", error = "Failed to initiate unlock sequence.")
-        }
-    }
+    // NOTE: no unlock_phone command exists here, by design. Remote
+    // unlock would require typing a stored/replayed lock-screen PIN via
+    // accessibility, weakening the lock screen; Android has no API to
+    // dismiss a secure lock screen. Desktop/gateway refuse it with
+    // NOT_IMPLEMENTED before it can reach the phone.
 
     private fun resolveFileTarget(path: String?): java.io.File? {
         val root = android.os.Environment.getExternalStorageDirectory().canonicalFile
