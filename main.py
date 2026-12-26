@@ -1310,6 +1310,27 @@ TOOL_DECLARATIONS = [
         }
     },
     {
+        "name": "agent_pc_browser",
+        "description": (
+            "Supervised agent computer: give Helios-Ai's own browser a task "
+            "('use your browser to ...'). It plans step by step in a "
+            "persistent Chromium profile, can be watched/paused/taken over "
+            "in the dashboard live view, and stops for user approval before "
+            "submitting, sending, purchasing, deleting, or account actions. "
+            "It never types passwords or codes. Use for multi-step web "
+            "tasks the user wants supervised; use browser_control for "
+            "single direct browser actions."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "task": {"type": "STRING", "description": "The complete task for the browser agent"},
+                "start_url": {"type": "STRING", "description": "Optional starting URL (http/https)"},
+            },
+            "required": ["task"]
+        }
+    },
+    {
         "name": "browser_control",
         "description": (
             "Complete browser automation powered by Microsoft Playwright MCP. "
@@ -6155,6 +6176,18 @@ class HeliosAiLive:
             elif name == "browser_control":
                 r = await loop.run_in_executor(None, lambda: browser_control(parameters=args, player=self.ui))
                 result = r or "Done."
+
+            elif name == "agent_pc_browser":
+                # Supervised agent computer (Phase 1): validated actions,
+                # approval gates for submit/send/purchase/delete/account,
+                # live view + pause/takeover/stop in the dashboard.
+                from agent_pc.runtime import run_agent_pc_task
+                r = await loop.run_in_executor(
+                    None,
+                    lambda: run_agent_pc_task(
+                        str(args.get("task") or ""),
+                        str(args.get("start_url") or "") or None))
+                result = r or "Browser task returned no result."
 
             elif name == "file_controller":
                 r = await loop.run_in_executor(None, lambda: file_controller(parameters=args, player=self.ui))

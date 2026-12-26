@@ -38,6 +38,7 @@ helios-ai-connect-android/.cxx/
 scratch/
 *.log
 .playwright-mcp/
+.agent_pc/
 reengineered_apps/
 .coverage
 htmlcov/
