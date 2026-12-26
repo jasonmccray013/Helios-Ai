@@ -38,7 +38,7 @@ from PyQt6.QtCore import (
     QTimer, QUrl, QPropertyAnimation, pyqtSignal, QCoreApplication,
 )
 from PyQt6.QtGui import (
-    QAction, QBrush, QColor, QDragEnterEvent, QDropEvent, QFont,
+    QAction, QBrush, QColor, QDragEnterEvent, QDropEvent, QFont, QFontMetrics,
     QIcon, QImage, QKeySequence, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
     QRadialGradient, QShortcut,
 )
@@ -135,9 +135,14 @@ class C:
 
     @classmethod
     def load_theme(cls, theme_hex: str):
+        if not isinstance(theme_hex, str):
+            theme_hex = "Cyan"
         if not theme_hex.startswith("#") or len(theme_hex) != 7:
-            # Fallback to predefined colors if it's not a hex or just a word
-            if theme_hex.lower() == "blue": theme_hex = "#007aff"
+            # Fallback to predefined colors if it's not a hex or just a word.
+            # "Gold" is the retired pre-cyan default: migrate it gracefully
+            # to electric cyan instead of resurrecting a gold theme.
+            if theme_hex.lower() in ("cyan", "gold"): theme_hex = "#00e5ff"
+            elif theme_hex.lower() == "blue": theme_hex = "#007aff"
             elif theme_hex.lower() == "green": theme_hex = "#37ff5f"
             elif theme_hex.lower() == "red": theme_hex = "#ff3b30"
             elif theme_hex.lower() == "ice": theme_hex = "#00e5ff"
@@ -200,6 +205,95 @@ def _new_setStyleSheet(self, style):
         style = style.replace("#00b4d8", getattr(C, "ACC", "#00e5ff"))
     _old_setStyleSheet(self, style)
 QWidget.setStyleSheet = _new_setStyleSheet
+
+
+# ── Shared stylesheet strings (exact duplicates, deduped; no visual change) ──
+# Literal strings only: anything interpolating C.* at call time stays inline
+# (or in a helper below) so a theme reload is never frozen into a constant.
+_SS_TRANSPARENT = "background: transparent;"
+_SS_TRANSPARENT_BORDERLESS = "background: transparent; border: none;"
+_SS_CYAN_LABEL = "color: #00e5ff; background: transparent; border: none;"
+_SS_WHITE_LABEL = "color: #ffffff; background: transparent;"
+_SS_SCROLL_TRANSPARENT = "QScrollArea { background: transparent; border: none; }"
+_SS_SETUP_CONTINUE_BTN = (
+    "background: rgba(0, 229, 255, 0.2); color: #00e5ff; "
+    "border: 1px solid #00e5ff; border-radius: 20px;"
+)
+_SS_CYAN_OUTLINE_BTN = """
+            QPushButton {
+                background: rgba(0, 229, 255, 0.1);
+                color: #00e5ff;
+                border: 1px solid rgba(0, 229, 255, 0.35);
+                border-radius: 12px;
+                padding: 0 24px;
+            }
+            QPushButton:hover {
+                background: rgba(0, 229, 255, 0.2);
+                border: 1px solid rgba(0, 229, 255, 0.6);
+            }
+        """
+_SS_SECURITY_TIP = (
+    "QFrame { background: rgba(8, 18, 24, 0.85); "
+    "border: 1px solid rgba(0, 229, 255, 0.22); border-radius: 14px; }"
+)
+_SS_SECURITY_TIP_TITLE = "color: #00e5ff; font-weight: 700;"
+
+
+def _nav_button_style(active: bool) -> str:
+    """Taskbar nav button style; evaluated per call so theme reloads apply."""
+    if active:
+        return (
+            f"QPushButton {{ background: rgba(0, 229, 255, 0.18); color: {C.PRI}; "
+            f"border: 1px solid {C.PRI}; border-radius: 8px; padding: 5px 15px; "
+            f"font-weight: bold; font-family: 'Segoe UI'; font-size: 13px; }}"
+        )
+    return (
+        f"QPushButton {{ background: rgba(12,14,18,200); color: {C.WHITE}; "
+        f"border: 1px solid {C.BORDER_B}; border-radius: 8px; padding: 5px 15px; "
+        f"font-weight: bold; font-family: 'Segoe UI'; font-size: 13px; }} "
+        f"QPushButton:hover {{ color: {C.PRI}; border: 1px solid {C.PRI}; }}"
+    )
+
+
+class _ElidingLabel(QLabel):
+    """Single-line label that elides with an ellipsis instead of forcing
+    its layout wider (or clipping mid-glyph) at narrow window widths.
+    The full text stays available as the tooltip."""
+
+    def __init__(self, text: str = "", parent=None):
+        super().__init__(parent)
+        self._full_text = ""
+        self.setWordWrap(False)
+        self.setMinimumWidth(0)
+        self.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+        )
+        if text:
+            self.setText(text)
+
+    def setText(self, text: str):
+        self._full_text = text or ""
+        self.setToolTip(self._full_text)
+        self._refresh_elision()
+
+    def text(self) -> str:
+        return self._full_text
+
+    def _refresh_elision(self):
+        width = self.width()
+        if width <= 12:
+            super().setText(self._full_text)
+            return
+        metrics = QFontMetrics(self.font())
+        super().setText(
+            metrics.elidedText(
+                self._full_text, Qt.TextElideMode.ElideRight, width
+            )
+        )
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._refresh_elision()
 
 
 class BackgroundWidget(QWidget):
@@ -717,7 +811,7 @@ class DailyBriefingOverlay(QWidget):
         hdr_info = QVBoxLayout()
         hdr_info.setSpacing(2)
 
-        title_lbl = QLabel("⚡ HELIOS-AI INTELLIGENCE // UNIFIED MORNING BRIEFING")
+        title_lbl = QLabel("▲ HELIOS-AI INTELLIGENCE // UNIFIED MORNING BRIEFING")
         title_lbl.setFont(QFont("Segoe UI", 12, QFont.Weight.Bold))
         title_lbl.setStyleSheet(f"color: {C.PRI}; letter-spacing: 1.5px; background: transparent; border: none;")
         hdr_info.addWidget(title_lbl)
@@ -782,7 +876,7 @@ class DailyBriefingOverlay(QWidget):
         narr_lay.setContentsMargins(12, 10, 12, 10)
         narr_lay.setSpacing(4)
 
-        narr_tag = QLabel("🎙 EXECUTIVE SUMMARY")
+        narr_tag = QLabel("◉ EXECUTIVE SUMMARY")
         narr_tag.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         narr_tag.setStyleSheet(f"color: {C.PRI}; letter-spacing: 1px; background: transparent; border: none;")
         narr_lay.addWidget(narr_tag)
@@ -852,7 +946,7 @@ class DailyBriefingOverlay(QWidget):
         lay.setSpacing(4)
 
         w = self._data.get("weather") or {}
-        tag = QLabel("🌤  ATMOSPHERE & WEATHER")
+        tag = QLabel("◑  ATMOSPHERE & WEATHER")
         tag.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         tag.setStyleSheet(f"color: {C.PRI}; letter-spacing: 1px; background: transparent; border: none;")
         lay.addWidget(tag)
@@ -890,7 +984,7 @@ class DailyBriefingOverlay(QWidget):
         lay.setSpacing(4)
 
         cal = self._data.get("calendar") or {}
-        tag = QLabel("📅  TODAY'S AGENDA")
+        tag = QLabel("▦  TODAY'S AGENDA")
         tag.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         tag.setStyleSheet(f"color: {C.PRI}; letter-spacing: 1px; background: transparent; border: none;")
         lay.addWidget(tag)
@@ -981,7 +1075,7 @@ class DailyBriefingOverlay(QWidget):
         lay.setSpacing(4)
 
         ig = self._data.get("instagram") or {}
-        tag = QLabel("📸  INSTAGRAM INTEL")
+        tag = QLabel("◎  INSTAGRAM INTEL")
         tag.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
         tag.setStyleSheet(f"color: {C.PRI}; letter-spacing: 1px; background: transparent; border: none;")
         lay.addWidget(tag)
@@ -1058,7 +1152,7 @@ class ConfirmationOverlay(QWidget):
         lay.setContentsMargins(24, 20, 24, 20)
         lay.setSpacing(10)
 
-        hdr = QLabel("⚠  PHYSICAL CONFIRMATION REQUIRED")
+        hdr = QLabel("△  PHYSICAL CONFIRMATION REQUIRED")
         hdr.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
         hdr.setStyleSheet(f"color: {C.ACC}; background: transparent; letter-spacing: 0.5px;")
         lay.addWidget(hdr)
@@ -1200,7 +1294,7 @@ class MemoryInspectorOverlay(QWidget):
 
         from memory.memory_manager import all_entries_for_ui
 
-        hdr = QLabel("🧠  WHAT HELIOS-AI REMEMBERS")
+        hdr = QLabel("◆  WHAT HELIOS-AI REMEMBERS")
         hdr.setFont(QFont("Segoe UI", 12, QFont.Weight.Bold))
         hdr.setStyleSheet(f"color: {C.PRI}; background: transparent; letter-spacing: 0.5px;")
         self._lay.addWidget(hdr)
@@ -1255,7 +1349,7 @@ class MemoryInspectorOverlay(QWidget):
                 f"background: rgba(12, 15, 20, 180); }}"
             )
             inner = QWidget()
-            inner.setStyleSheet("background: transparent;")
+            inner.setStyleSheet(_SS_TRANSPARENT)
             ilay = QVBoxLayout(inner)
             ilay.setContentsMargins(8, 8, 8, 8)
             ilay.setSpacing(6)
@@ -1374,7 +1468,7 @@ def _framed_logo(size: int, icon_size: int | None = None, *, bg: str = "rgba(18,
     lbl = QLabel()
     lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
     lbl.setPixmap(_logo_pixmap(icon_size))
-    lbl.setStyleSheet("background: transparent; border: none;")
+    lbl.setStyleSheet(_SS_TRANSPARENT_BORDERLESS)
     lay.addWidget(lbl)
     return frame
 
@@ -2289,7 +2383,7 @@ class GestureCameraPreview(QFrame):
 
             if action == "play_pause":
                 _press_media_key("playpause")
-                self._show_gesture_toast("✋ Air Gesture: Play / Pause")
+                self._show_gesture_toast("▶ Air Gesture: Play / Pause")
 
             elif action == "swipe_right":
                 # If tracking is inverted, swiping hand to user's right moves next
@@ -2298,7 +2392,7 @@ class GestureCameraPreview(QFrame):
                     pyautogui.press("right")
                 except Exception:
                     pass
-                self._show_gesture_toast("👉 Air Gesture: Next Track / Slide")
+                self._show_gesture_toast("→ Air Gesture: Next Track / Slide")
 
             elif action == "swipe_left":
                 _press_media_key("prevtrack")
@@ -2306,23 +2400,23 @@ class GestureCameraPreview(QFrame):
                     pyautogui.press("left")
                 except Exception:
                     pass
-                self._show_gesture_toast("👈 Air Gesture: Previous Track / Slide")
+                self._show_gesture_toast("← Air Gesture: Previous Track / Slide")
 
             elif action == "volume_up":
                 _press_media_key("volumeup")
-                self._show_gesture_toast("👍 Air Gesture: Volume Up")
+                self._show_gesture_toast("▲ Air Gesture: Volume Up")
 
             elif action == "volume_down":
                 _press_media_key("volumedown")
-                self._show_gesture_toast("👎 Air Gesture: Volume Down")
+                self._show_gesture_toast("▼ Air Gesture: Volume Down")
 
             elif action == "scroll_up":
                 pyautogui.scroll(3)
-                self._show_gesture_toast("☝️ Air Gesture: Scroll Up")
+                self._show_gesture_toast("↑ Air Gesture: Scroll Up")
 
             elif action == "scroll_down":
                 pyautogui.scroll(-3)
-                self._show_gesture_toast("☝️ Air Gesture: Scroll Down")
+                self._show_gesture_toast("↓ Air Gesture: Scroll Down")
 
             elif action in ("zoom_in", "zoom_out"):
                 host_window = self.window()
@@ -2331,7 +2425,7 @@ class GestureCameraPreview(QFrame):
                     current_zoom = browser_window.view.zoomFactor()
                     delta = 0.10 if action == "zoom_in" else -0.10
                     browser_window.view.setZoomFactor(max(0.5, min(2.0, current_zoom + delta)))
-                    self._show_gesture_toast("👐 Air Gesture: Browser Zoom In" if action == "zoom_in" else "👐 Air Gesture: Browser Zoom Out")
+                    self._show_gesture_toast("◎ Air Gesture: Browser Zoom In" if action == "zoom_in" else "◎ Air Gesture: Browser Zoom Out")
                 else:
                     self._show_gesture_toast("Open the embedded browser to use two-hand zoom")
 
@@ -2343,7 +2437,7 @@ class GestureCameraPreview(QFrame):
                 ts = datetime.now().strftime("%Y%m%d_%H%M%S")
                 shot_path = desktop_dir / f"screenshot_{ts}.png"
                 pyautogui.screenshot(str(shot_path))
-                self._show_gesture_toast("✌️ Screenshot saved to Desktop!")
+                self._show_gesture_toast("✓ Screenshot saved to Desktop!")
 
         except Exception as e:
             print(f"[AirGesture] Action '{action}' error: {e}")
@@ -2960,7 +3054,7 @@ class ArtifactCard(QFrame):
         meta.setSpacing(2)
         name_lbl = QLabel(title or "Generated file")
         name_lbl.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
-        name_lbl.setStyleSheet("color: #ffffff; background: transparent;")
+        name_lbl.setStyleSheet(_SS_WHITE_LABEL)
         type_lbl = QLabel(f"{file_type} • {status}")
         type_lbl.setFont(QFont("Segoe UI", 8))
         type_lbl.setStyleSheet("color: rgba(255,255,255,0.62); background: transparent;")
@@ -3026,7 +3120,7 @@ class CodeBlockWidget(QFrame):
     Sleek Cyberpunk Code Block Container.
     Features:
     - Language badge (e.g. PYTHON, POWERSHELL, JSON, BASH, etc.)
-    - 1-click '📋 Copy' button that copies snippet to clipboard and switches to '✓ Copied!'
+    - 1-click '▣ Copy' button that copies snippet to clipboard and switches to '✓ Copied!'
     - Dark monospace styling with Consolas / JetBrains Mono font
     - Subtle neon border matching theme
     """
@@ -3065,7 +3159,7 @@ class CodeBlockWidget(QFrame):
         head.addStretch(1)
 
         # Copy button
-        self._copy_btn = QPushButton("📋 Copy")
+        self._copy_btn = QPushButton("▣ Copy")
         self._copy_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._copy_btn.setFixedHeight(22)
         self._copy_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
@@ -3127,7 +3221,7 @@ class CodeBlockWidget(QFrame):
         QTimer.singleShot(2200, self._reset_copy_btn)
 
     def _reset_copy_btn(self):
-        self._copy_btn.setText("📋 Copy")
+        self._copy_btn.setText("▣ Copy")
         self._copy_btn.setStyleSheet("""
             QPushButton {
                 background: rgba(255, 255, 255, 0.06);
@@ -3181,21 +3275,21 @@ class ChatBubble(QFrame):
             head.addWidget(avatar)
             name_lbl = QLabel(name or "Helios-Ai")
             name_lbl.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
-            name_lbl.setStyleSheet("color: #ffffff; background: transparent;")
+            name_lbl.setStyleSheet(_SS_WHITE_LABEL)
             head.addWidget(name_lbl)
         elif role != "user":
             name_lbl = QLabel(name)
             name_lbl.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
-            name_lbl.setStyleSheet("color: #ffffff; background: transparent;")
+            name_lbl.setStyleSheet(_SS_WHITE_LABEL)
             head.addWidget(name_lbl)
         elif role == "user":
-            user_icon = QLabel("👤")
+            user_icon = QLabel("●")
             user_icon.setFont(QFont("Segoe UI", 9))
             user_icon.setStyleSheet("color: #00e5ff; background: transparent;")
             head.addWidget(user_icon)
             name_lbl = QLabel(name or "You")
             name_lbl.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
-            name_lbl.setStyleSheet("color: #ffffff; background: transparent;")
+            name_lbl.setStyleSheet(_SS_WHITE_LABEL)
             head.addWidget(name_lbl)
 
         head.addStretch()
@@ -3209,7 +3303,7 @@ class ChatBubble(QFrame):
 
         # Content container for rich text and code blocks
         self._content_container = QWidget()
-        self._content_container.setStyleSheet("background: transparent;")
+        self._content_container.setStyleSheet(_SS_TRANSPARENT)
         self._content_lay = QVBoxLayout(self._content_container)
         self._content_lay.setContentsMargins(0, 0, 0, 0)
         self._content_lay.setSpacing(6)
@@ -3317,7 +3411,7 @@ class HistoryConversationItem(QFrame):
         row.setSpacing(6)
         title_lbl = QLabel(title or "Conversation")
         title_lbl.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
-        title_lbl.setStyleSheet("color: #ffffff; background: transparent;")
+        title_lbl.setStyleSheet(_SS_WHITE_LABEL)
         row.addWidget(title_lbl)
         if pinned:
             pin = QLabel("PIN")
@@ -3434,7 +3528,7 @@ class ConversationFeed(QScrollArea):
             """
         )
         self._content = QWidget()
-        self._content.setStyleSheet("background: transparent;")
+        self._content.setStyleSheet(_SS_TRANSPARENT)
         self._layout = QVBoxLayout(self._content)
         self._layout.setContentsMargins(2, 2, 2, 2)
         self._layout.setSpacing(8)
@@ -3474,7 +3568,7 @@ class ConversationFeed(QScrollArea):
         lay.setSpacing(10)
         title = QLabel("Try asking Helios-Ai")
         title.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
-        title.setStyleSheet("color: #ffffff; background: transparent;")
+        title.setStyleSheet(_SS_WHITE_LABEL)
         subtitle = QLabel("Create a presentation, analyze a screen, build a website, organize files, or run browser automation.")
         subtitle.setWordWrap(True)
         subtitle.setStyleSheet("color: rgba(255,255,255,0.64); background: transparent;")
@@ -3574,9 +3668,9 @@ class ConversationFeed(QScrollArea):
         elif "spreadsheet" in low:
             title, icon, accent = "Spreadsheet Generated", "▦", "#6fd6ff"
         elif "browser" in low:
-            title, icon, accent = "Browser Automation Completed", "↗", "#ffbf00"
+            title, icon, accent = "Browser Automation Completed", "↗", "#00e5ff"
         elif "organ" in low and "file" in low:
-            title, icon, accent = "File Organization Completed", "🗂", "#37ff5f"
+            title, icon, accent = "File Organization Completed", "▤", "#37ff5f"
         elif "screen" in low and "analysis" in low:
             title, icon, accent = "Screen Analysis Completed", "◫", "#6fd6ff"
         return EventCard(title, text, stamp, icon=icon, accent=accent, parent=self)
@@ -3690,7 +3784,7 @@ class TaskDock(QFrame):
         root.addWidget(sep)
 
         self._content = QWidget()
-        self._content.setStyleSheet("background: transparent;")
+        self._content.setStyleSheet(_SS_TRANSPARENT)
         lay = QVBoxLayout(self._content)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(10)
@@ -3793,7 +3887,7 @@ class WorkspaceSidebar(QWidget):
         root.setSpacing(10)
 
         self._content = QWidget()
-        self._content.setStyleSheet("background: transparent;")
+        self._content.setStyleSheet(_SS_TRANSPARENT)
         content = QVBoxLayout(self._content)
         content.setContentsMargins(0, 0, 0, 0)
         content.setSpacing(10)
@@ -3903,7 +3997,7 @@ class WorkspaceSidebar(QWidget):
 
     def _build_chat_tab(self) -> QWidget:
         page = QWidget()
-        page.setStyleSheet("background: transparent;")
+        page.setStyleSheet(_SS_TRANSPARENT)
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(10)
@@ -3951,7 +4045,7 @@ class WorkspaceSidebar(QWidget):
         input_row.setContentsMargins(10, 6, 10, 6)
         input_row.setSpacing(8)
 
-        self._attach_btn = QPushButton("📎")
+        self._attach_btn = QPushButton("+")
         self._attach_btn.setFixedSize(30, 30)
         self._attach_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._attach_btn.setToolTip("Attach file")
@@ -3971,7 +4065,7 @@ class WorkspaceSidebar(QWidget):
         self._input.returnPressed.connect(self._send)
         input_row.addWidget(self._input, 1)
 
-        self._mic_btn = QPushButton("🎙")
+        self._mic_btn = QPushButton("◉")
         self._mic_btn.setFixedSize(30, 30)
         self._mic_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._mic_btn.setToolTip("Toggle Voice")
@@ -3999,7 +4093,7 @@ class WorkspaceSidebar(QWidget):
 
     def _build_history_tab(self) -> QWidget:
         page = QWidget()
-        page.setStyleSheet("background: transparent;")
+        page.setStyleSheet(_SS_TRANSPARENT)
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(10)
@@ -4045,7 +4139,7 @@ class WorkspaceSidebar(QWidget):
             """
         )
         self._history_content = QWidget()
-        self._history_content.setStyleSheet("background: transparent;")
+        self._history_content.setStyleSheet(_SS_TRANSPARENT)
         self._history_layout = QVBoxLayout(self._history_content)
         self._history_layout.setContentsMargins(0, 0, 0, 0)
         self._history_layout.setSpacing(10)
@@ -4477,7 +4571,7 @@ class InlineChatWorkspace(QFrame):
 
     def _build_chat_tab(self) -> QWidget:
         page = QWidget()
-        page.setStyleSheet("background: transparent;")
+        page.setStyleSheet(_SS_TRANSPARENT)
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(10)
@@ -4540,7 +4634,7 @@ class InlineChatWorkspace(QFrame):
         input_row.setContentsMargins(8, 6, 8, 6)
         input_row.setSpacing(6)
 
-        self._attach_btn = QPushButton("📎")
+        self._attach_btn = QPushButton("+")
         self._attach_btn.setFixedSize(28, 28)
         self._attach_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._attach_btn.setToolTip("Attach file")
@@ -4560,7 +4654,7 @@ class InlineChatWorkspace(QFrame):
         self._input.returnPressed.connect(self._send)
         input_row.addWidget(self._input, 1)
 
-        self._mic_btn = QPushButton("🎙")
+        self._mic_btn = QPushButton("◉")
         self._mic_btn.setFixedSize(28, 28)
         self._mic_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._mic_btn.setToolTip("Toggle Voice")
@@ -4614,7 +4708,7 @@ class InlineChatWorkspace(QFrame):
 
     def _build_history_tab(self) -> QWidget:
         page = QWidget()
-        page.setStyleSheet("background: transparent;")
+        page.setStyleSheet(_SS_TRANSPARENT)
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(10)
@@ -4628,9 +4722,9 @@ class InlineChatWorkspace(QFrame):
         self._history_scroll = QScrollArea()
         self._history_scroll.setWidgetResizable(True)
         self._history_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self._history_scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        self._history_scroll.setStyleSheet(_SS_SCROLL_TRANSPARENT)
         self._history_content = QWidget()
-        self._history_content.setStyleSheet("background: transparent;")
+        self._history_content.setStyleSheet(_SS_TRANSPARENT)
         self._history_layout = QVBoxLayout(self._history_content)
         self._history_layout.setContentsMargins(0, 0, 0, 0)
         self._history_layout.setSpacing(10)
@@ -5013,15 +5107,16 @@ class HeliosAiTelemetryWing(QFrame):
     """
     Helios-Ai Right Wing: Live Operations, Research Streams, and Sources.
     Auto-dismisses in 10 seconds unless pinned or hovered.
-    Adapts dynamically to the active theme color (Amber Gold by default).
+    Adapts dynamically to the active theme color (electric cyan by default).
     """
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("Helios-AiTelemetryWing")
-        self.setFixedWidth(310)
+        self.setMinimumWidth(240)
+        self.setMaximumWidth(310)
         self.setMinimumHeight(320)
         self.setMaximumHeight(520)
-        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.MinimumExpanding)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.MinimumExpanding)
         self._pinned = False
         self._paused = False
         self._total_duration_ms = 10000
@@ -5034,11 +5129,11 @@ class HeliosAiTelemetryWing(QFrame):
         lay.setContentsMargins(18, 16, 18, 14)
         lay.setSpacing(10)
 
-        # Header Row: [⚡ OPERATIONS] + Tool Tag + Pin + Close
+        # Header Row: [▲ OPERATIONS] + Tool Tag + Pin + Close
         header_row = QHBoxLayout()
         header_row.setSpacing(6)
 
-        self._hud_tag = QLabel("⚡ [OPERATIONS]")
+        self._hud_tag = QLabel("▲ [OPERATIONS]")
         self._hud_tag.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
         header_row.addWidget(self._hud_tag)
 
@@ -5047,7 +5142,7 @@ class HeliosAiTelemetryWing(QFrame):
         header_row.addWidget(self._tool_tag)
         header_row.addStretch()
 
-        self._pin_btn = QPushButton("📌")
+        self._pin_btn = QPushButton("◆")
         self._pin_btn.setFixedSize(26, 26)
         self._pin_btn.setToolTip("Pin card (prevent auto-dismiss)")
         self._pin_btn.clicked.connect(self.toggle_pin)
@@ -5096,7 +5191,7 @@ class HeliosAiTelemetryWing(QFrame):
         lay.addWidget(self._sources_hdr)
 
         self._sources_container = QWidget()
-        self._sources_container.setStyleSheet("background: transparent;")
+        self._sources_container.setStyleSheet(_SS_TRANSPARENT)
         self._sources_lay = QVBoxLayout(self._sources_container)
         self._sources_lay.setContentsMargins(0, 0, 0, 0)
         self._sources_lay.setSpacing(5)
@@ -5253,9 +5348,9 @@ class HeliosAiTelemetryWing(QFrame):
                 if s_str.startswith("http"):
                     import urllib.parse
                     domain = urllib.parse.urlparse(s_str).netloc or s_str[:25]
-                    text = f"🌐 {domain}"
+                    text = f"◐ {domain}"
                 else:
-                    text = f"📄 {s_str[:32]}"
+                    text = f"▤ {s_str[:32]}"
                 pill = QLabel(text)
                 pill.setFont(QFont("Segoe UI", 8))
                 pill.setStyleSheet(f"""
@@ -5327,15 +5422,16 @@ class HeliosAiResultWing(QFrame):
     Helios-Ai Left Wing: Final Results, Generated Deliverables (PDF/Word/Media/Code),
     Executive Summary Bullets, and Quick Action Buttons.
     Auto-dismisses in 10 seconds unless pinned or hovered.
-    Adapts dynamically to the active theme color (Amber Gold by default).
+    Adapts dynamically to the active theme color (electric cyan by default).
     """
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("Helios-AiResultWing")
-        self.setFixedWidth(310)
+        self.setMinimumWidth(240)
+        self.setMaximumWidth(310)
         self.setMinimumHeight(320)
         self.setMaximumHeight(540)
-        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.MinimumExpanding)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.MinimumExpanding)
         self._pinned = False
         self._paused = False
         self._total_duration_ms = 10000
@@ -5348,11 +5444,11 @@ class HeliosAiResultWing(QFrame):
         lay.setContentsMargins(18, 16, 18, 14)
         lay.setSpacing(10)
 
-        # Header: [✨ DELIVERABLE] + Status Badge + Pin + Close
+        # Header: [◆ DELIVERABLE] + Status Badge + Pin + Close
         header_row = QHBoxLayout()
         header_row.setSpacing(6)
 
-        self._hud_tag = QLabel("✨ [DELIVERABLE]")
+        self._hud_tag = QLabel("◆ [DELIVERABLE]")
         self._hud_tag.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
         header_row.addWidget(self._hud_tag)
 
@@ -5361,7 +5457,7 @@ class HeliosAiResultWing(QFrame):
         header_row.addWidget(self._status_badge)
         header_row.addStretch()
 
-        self._pin_btn = QPushButton("📌")
+        self._pin_btn = QPushButton("◆")
         self._pin_btn.setFixedSize(26, 26)
         self._pin_btn.setToolTip("Pin card (prevent auto-dismiss)")
         self._pin_btn.clicked.connect(self.toggle_pin)
@@ -5387,7 +5483,7 @@ class HeliosAiResultWing(QFrame):
         file_lay.setContentsMargins(12, 8, 12, 8)
         file_lay.setSpacing(10)
 
-        self._file_icon_lbl = QLabel("📄")
+        self._file_icon_lbl = QLabel("▤")
         self._file_icon_lbl.setFont(QFont("Segoe UI", 16))
         file_lay.addWidget(self._file_icon_lbl)
 
@@ -5417,9 +5513,9 @@ class HeliosAiResultWing(QFrame):
         self._bullets_scroll = QScrollArea()
         self._bullets_scroll.setWidgetResizable(True)
         self._bullets_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self._bullets_scroll.setStyleSheet("background: transparent; border: none;")
+        self._bullets_scroll.setStyleSheet(_SS_TRANSPARENT_BORDERLESS)
         self._bullets_container = QWidget()
-        self._bullets_container.setStyleSheet("background: transparent;")
+        self._bullets_container.setStyleSheet(_SS_TRANSPARENT)
         self._bullets_lay = QVBoxLayout(self._bullets_container)
         self._bullets_lay.setContentsMargins(0, 0, 4, 0)
         self._bullets_lay.setSpacing(5)
@@ -5430,12 +5526,12 @@ class HeliosAiResultWing(QFrame):
         self._actions_row = QHBoxLayout()
         self._actions_row.setSpacing(8)
 
-        self._btn_explorer = QPushButton("📁 Reveal in Folder")
+        self._btn_explorer = QPushButton("▤ Reveal in Folder")
         self._btn_explorer.setCursor(Qt.CursorShape.PointingHandCursor)
         self._btn_explorer.clicked.connect(self._on_reveal_clicked)
         self._actions_row.addWidget(self._btn_explorer)
 
-        self._btn_copy = QPushButton("📋 Copy Result")
+        self._btn_copy = QPushButton("▣ Copy Result")
         self._btn_copy.setCursor(Qt.CursorShape.PointingHandCursor)
         self._btn_copy.clicked.connect(self._on_copy_clicked)
         self._actions_row.addWidget(self._btn_copy)
@@ -5574,16 +5670,16 @@ class HeliosAiResultWing(QFrame):
             self._file_name_lbl.setText(p.name)
             suf = p.suffix.lower()
             icon_map = {
-                ".pdf": ("📄", "PDF Document"),
-                ".docx": ("📝", "Word Document"),
-                ".xlsx": ("📊", "Spreadsheet"),
-                ".pptx": ("📈", "Slide Presentation"),
-                ".mp4": ("🎬", "Video File"),
-                ".py": ("💻", "Python Script"),
-                ".png": ("🖼️", "Image"),
-                ".jpg": ("🖼️", "Image"),
+                ".pdf": ("▤", "PDF Document"),
+                ".docx": ("▭", "Word Document"),
+                ".xlsx": ("▦", "Spreadsheet"),
+                ".pptx": ("↗", "Slide Presentation"),
+                ".mp4": ("▶", "Video File"),
+                ".py": ("▭", "Python Script"),
+                ".png": ("▣", "Image"),
+                ".jpg": ("▣", "Image"),
             }
-            icon, ftype = icon_map.get(suf, ("📁", "File"))
+            icon, ftype = icon_map.get(suf, ("▤", "File"))
             self._file_icon_lbl.setText(icon)
             try:
                 sz_mb = p.stat().st_size / (1024 * 1024)
@@ -5706,7 +5802,7 @@ class HeliosAiResultWing(QFrame):
                 import pyperclip
                 pyperclip.copy(self._raw_result_text)
                 self._btn_copy.setText("✓ Copied!")
-                QTimer.singleShot(1500, lambda: self._btn_copy.setText("📋 Copy Result"))
+                QTimer.singleShot(1500, lambda: self._btn_copy.setText("▣ Copy Result"))
             except Exception:
                 pass
 
@@ -5796,7 +5892,7 @@ class LogWidget(QScrollArea):
             """
         )
         self._content = QWidget()
-        self._content.setStyleSheet("background: transparent;")
+        self._content.setStyleSheet(_SS_TRANSPARENT)
         self._layout = QVBoxLayout(self._content)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(10)
@@ -6004,7 +6100,7 @@ class _DropCanvas(QWidget):
         cx, cy = W / 2, H / 2
         p.setFont(QFont("Courier New", 20))
         p.setPen(QPen(qcol(C.PRI), 1))
-        p.drawText(QRectF(0, cy - 24, W, 32), Qt.AlignmentFlag.AlignCenter, "⬇")
+        p.drawText(QRectF(0, cy - 24, W, 32), Qt.AlignmentFlag.AlignCenter, "↓")
         p.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
         p.setPen(QPen(qcol(C.PRI), 1))
         p.drawText(QRectF(0, cy + 12, W, 16), Qt.AlignmentFlag.AlignCenter, "Release to load")
@@ -6045,7 +6141,7 @@ class _DropCanvas(QWidget):
 
         p.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
         p.setPen(QPen(qcol(C.RED, 180), 1))
-        p.drawText(QRectF(W - 34, 0, 28, H), Qt.AlignmentFlag.AlignCenter, "✖")
+        p.drawText(QRectF(W - 34, 0, 28, H), Qt.AlignmentFlag.AlignCenter, "✕")
 
     def mousePressEvent(self, e):
         z = self._z
@@ -6061,7 +6157,7 @@ class SetupOverlay(QWidget):
     def __init__(self, parent=None, defaults: dict | None = None):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setStyleSheet("background: transparent;")
+        self.setStyleSheet(_SS_TRANSPARENT)
 
         self._defaults = defaults or {}
         self._detected = {"darwin": "mac", "windows": "windows"}.get(_OS.lower(), "linux")
@@ -6094,7 +6190,7 @@ class SetupOverlay(QWidget):
         w, h = self.width(), self.height()
         cx, cy = w / 2.0, h / 2.0
 
-        # Add a subtle gold vignette ring over the full faded background
+        # Add a subtle white-cyan vignette ring over the full faded background
         ring_grad = QRadialGradient(cx, cy, 320.0)
         ring_grad.setColorAt(0.0, QColor(0, 0, 0, 0))
         ring_grad.setColorAt(0.7, QColor(0, 0, 0, 0))
@@ -6118,7 +6214,7 @@ class SetupOverlay(QWidget):
     # ── STAGE 1: System Check ──────────────────────────────────────
     def _build_stage1(self):
         page = QWidget()
-        page.setStyleSheet("background: transparent;")
+        page.setStyleSheet(_SS_TRANSPARENT)
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
 
@@ -6199,7 +6295,7 @@ class SetupOverlay(QWidget):
     # ── STAGE 1.1: Assistant Identity ────────────────────────────────
     def _build_stage_identity(self):
         page = QWidget()
-        page.setStyleSheet("background: transparent;")
+        page.setStyleSheet(_SS_TRANSPARENT)
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addStretch(2)
@@ -6221,14 +6317,14 @@ class SetupOverlay(QWidget):
         form_lay.setSpacing(16)
         
         lbl_ast = QLabel("Assistant Name")
-        lbl_ast.setStyleSheet("color: #ffaa30;")
+        lbl_ast.setStyleSheet("color: #00e5ff;")
         self._inp_ast = QLineEdit(identity.get_assistant_name())
         self._inp_ast.setStyleSheet("background: rgba(255,255,255,0.1); color: #fff; padding: 6px; border-radius: 4px;")
         form_lay.addWidget(lbl_ast, 0, 0)
         form_lay.addWidget(self._inp_ast, 0, 1)
 
         lbl_app = QLabel("Application Name")
-        lbl_app.setStyleSheet("color: #ffaa30;")
+        lbl_app.setStyleSheet("color: #00e5ff;")
         self._inp_app = QLineEdit(identity.get_application_name())
         self._inp_app.setStyleSheet("background: rgba(255,255,255,0.1); color: #fff; padding: 6px; border-radius: 4px;")
         form_lay.addWidget(lbl_app, 1, 0)
@@ -6241,7 +6337,7 @@ class SetupOverlay(QWidget):
 
         btn = QPushButton("CONTINUE →")
         btn.setFixedSize(160, 40)
-        btn.setStyleSheet("background: rgba(255, 170, 48, 0.2); color: #ffaa30; border: 1px solid #ffaa30; border-radius: 20px;")
+        btn.setStyleSheet(_SS_SETUP_CONTINUE_BTN)
         btn.clicked.connect(self._save_identity_and_next)
         lay.addWidget(btn, 0, Qt.AlignmentFlag.AlignCenter)
         
@@ -6256,7 +6352,7 @@ class SetupOverlay(QWidget):
     # ── STAGE 1.2: Owner Profile ────────────────────────────────
     def _build_stage_owner(self):
         page = QWidget()
-        page.setStyleSheet("background: transparent;")
+        page.setStyleSheet(_SS_TRANSPARENT)
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addStretch(2)
@@ -6278,14 +6374,14 @@ class SetupOverlay(QWidget):
         form_lay.setSpacing(16)
         
         lbl_own = QLabel("Your Name")
-        lbl_own.setStyleSheet("color: #ffaa30;")
+        lbl_own.setStyleSheet("color: #00e5ff;")
         self._inp_own = QLineEdit(identity.get_owner_name())
         self._inp_own.setStyleSheet("background: rgba(255,255,255,0.1); color: #fff; padding: 6px; border-radius: 4px;")
         form_lay.addWidget(lbl_own, 0, 0)
         form_lay.addWidget(self._inp_own, 0, 1)
 
         lbl_role = QLabel("Your Role")
-        lbl_role.setStyleSheet("color: #ffaa30;")
+        lbl_role.setStyleSheet("color: #00e5ff;")
         self._inp_role = QLineEdit(identity.get_owner_role())
         self._inp_role.setPlaceholderText("e.g. Student, Developer")
         self._inp_role.setStyleSheet("background: rgba(255,255,255,0.1); color: #fff; padding: 6px; border-radius: 4px;")
@@ -6299,7 +6395,7 @@ class SetupOverlay(QWidget):
 
         btn = QPushButton("CONTINUE →")
         btn.setFixedSize(160, 40)
-        btn.setStyleSheet("background: rgba(255, 170, 48, 0.2); color: #ffaa30; border: 1px solid #ffaa30; border-radius: 20px;")
+        btn.setStyleSheet(_SS_SETUP_CONTINUE_BTN)
         btn.clicked.connect(self._save_owner_and_next)
         lay.addWidget(btn, 0, Qt.AlignmentFlag.AlignCenter)
         
@@ -6314,7 +6410,7 @@ class SetupOverlay(QWidget):
     # ── STAGE 1.3: Behavior ────────────────────────────────
     def _build_stage_behavior(self):
         page = QWidget()
-        page.setStyleSheet("background: transparent;")
+        page.setStyleSheet(_SS_TRANSPARENT)
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addStretch(2)
@@ -6335,7 +6431,7 @@ class SetupOverlay(QWidget):
         
         sub = QLabel("Custom Instructions (Optional)")
         sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        sub.setStyleSheet("color: #ffaa30; margin-top: 10px;")
+        sub.setStyleSheet("color: #00e5ff; margin-top: 10px;")
         lay.addWidget(sub)
         
         self._inp_custom = QTextEdit(identity.get_custom_instructions())
@@ -6346,7 +6442,7 @@ class SetupOverlay(QWidget):
         lay.addSpacing(20)
         btn = QPushButton("CONTINUE →")
         btn.setFixedSize(160, 40)
-        btn.setStyleSheet("background: rgba(255, 170, 48, 0.2); color: #ffaa30; border: 1px solid #ffaa30; border-radius: 20px;")
+        btn.setStyleSheet(_SS_SETUP_CONTINUE_BTN)
         btn.clicked.connect(self._save_behavior_and_next)
         lay.addWidget(btn, 0, Qt.AlignmentFlag.AlignCenter)
         
@@ -6361,7 +6457,7 @@ class SetupOverlay(QWidget):
     # ── STAGE 1.4: Shared Computer ────────────────────────────────
     def _build_stage_shared(self):
         page = QWidget()
-        page.setStyleSheet("background: transparent;")
+        page.setStyleSheet(_SS_TRANSPARENT)
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addStretch(2)
@@ -6375,7 +6471,7 @@ class SetupOverlay(QWidget):
         
         btn_personal = QPushButton("THIS IS MY PERSONAL COMPUTER")
         btn_personal.setFixedSize(300, 50)
-        btn_personal.setStyleSheet("background: rgba(255, 170, 48, 0.1); color: #ffaa30; border: 1px solid #ffaa30; border-radius: 8px;")
+        btn_personal.setStyleSheet("background: rgba(0, 229, 255, 0.1); color: #00e5ff; border: 1px solid #00e5ff; border-radius: 8px;")
         btn_personal.clicked.connect(lambda: self._save_shared_and_next(False))
         lay.addWidget(btn_personal, 0, Qt.AlignmentFlag.AlignCenter)
         
@@ -6403,7 +6499,7 @@ class SetupOverlay(QWidget):
 
     def _build_stage2(self):
         page = QWidget()
-        page.setStyleSheet("background: transparent;")
+        page.setStyleSheet(_SS_TRANSPARENT)
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
 
@@ -6441,7 +6537,7 @@ class SetupOverlay(QWidget):
 
         gt = QLabel("Google Gemini")
         gt.setFont(QFont("Segoe UI", 15, QFont.Weight.Bold))
-        gt.setStyleSheet("color: #00e5ff; background: transparent; border: none;")
+        gt.setStyleSheet(_SS_CYAN_LABEL)
         glay.addWidget(gt)
 
         gs = QLabel("★★★★★  Recommended")
@@ -6458,13 +6554,13 @@ class SetupOverlay(QWidget):
 
         gc = QLabel("Connect →")
         gc.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
-        gc.setStyleSheet("color: #00e5ff; background: transparent; border: none;")
+        gc.setStyleSheet(_SS_CYAN_LABEL)
         glay.addWidget(gc)
 
         # Make the whole card clickable via a transparent button overlay
         gem_btn = QPushButton(gem_card)
         gem_btn.setGeometry(0, 0, 260, 160)
-        gem_btn.setStyleSheet("background: transparent; border: none;")
+        gem_btn.setStyleSheet(_SS_TRANSPARENT_BORDERLESS)
         gem_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         gem_btn.clicked.connect(self._goto_stage3)
 
@@ -6525,7 +6621,7 @@ class SetupOverlay(QWidget):
     # ── STAGE 3 & 4: API Input + Auth ──────────────────────────────
     def _build_stage3(self):
         page = QWidget()
-        page.setStyleSheet("background: transparent;")
+        page.setStyleSheet(_SS_TRANSPARENT)
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
 
@@ -6546,7 +6642,7 @@ class SetupOverlay(QWidget):
 
         self._s3_title = QLabel("Google Gemini")
         self._s3_title.setFont(QFont("Segoe UI", 18, QFont.Weight.Bold))
-        self._s3_title.setStyleSheet("color: #00e5ff; background: transparent; border: none;")
+        self._s3_title.setStyleSheet(_SS_CYAN_LABEL)
         blay.addWidget(self._s3_title)
 
         self._s3_sub = QLabel("Paste your Neural Key")
@@ -6582,7 +6678,7 @@ class SetupOverlay(QWidget):
         self._key_input.textChanged.connect(self._on_key_changed)
         input_row.addWidget(self._key_input)
 
-        toggle_pw = QPushButton("👁")
+        toggle_pw = QPushButton("◎")
         toggle_pw.setCursor(Qt.CursorShape.PointingHandCursor)
         toggle_pw.setFixedSize(36, 48)
         toggle_pw.setStyleSheet("QPushButton { background: transparent; border: none; color: rgba(255,255,255,0.3); font-size: 16px; } QPushButton:hover { color: #00e5ff; }")
@@ -6599,14 +6695,14 @@ class SetupOverlay(QWidget):
         status_row = QHBoxLayout()
         self._s3_status = QLabel("")
         self._s3_status.setFont(QFont("Consolas", 10))
-        self._s3_status.setStyleSheet("color: #00e5ff; background: transparent; border: none;")
+        self._s3_status.setStyleSheet(_SS_CYAN_LABEL)
         status_row.addWidget(self._s3_status)
 
         status_row.addStretch()
 
         hint = QLabel("<a href='https://aistudio.google.com/app/apikey' style='color: rgba(0, 229, 255,0.5); text-decoration: none; font-size: 10px;'>Get API Key →</a>")
         hint.setOpenExternalLinks(True)
-        hint.setStyleSheet("background: transparent; border: none;")
+        hint.setStyleSheet(_SS_TRANSPARENT_BORDERLESS)
         status_row.addWidget(hint)
         blay.addLayout(status_row)
 
@@ -6628,7 +6724,7 @@ class SetupOverlay(QWidget):
             lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
             if txt == "I'm Helios-Ai.":
                 lbl.setFont(QFont("Segoe UI", 24, QFont.Weight.Bold))
-                lbl.setStyleSheet("color: #00e5ff; background: transparent; border: none;")
+                lbl.setStyleSheet(_SS_CYAN_LABEL)
             else:
                 lbl.setFont(QFont("Segoe UI", 14))
                 lbl.setStyleSheet("color: rgba(255,255,255,0.6); background: transparent; border: none;")
@@ -6665,7 +6761,7 @@ class SetupOverlay(QWidget):
             self._authenticating = True
             self._key_input.setReadOnly(True)
             self._s3_sub.setText("Authenticating...")
-            self._s3_sub.setStyleSheet("color: #00e5ff; background: transparent; border: none;")
+            self._s3_sub.setStyleSheet(_SS_CYAN_LABEL)
             self._auth_step = 0
             self._auth_timer = QTimer(self)
             self._auth_timer.timeout.connect(self._auth_tick)
@@ -6770,19 +6866,7 @@ class SetupOverlay(QWidget):
         yes_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         yes_btn.setFixedHeight(42)
         yes_btn.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
-        yes_btn.setStyleSheet("""
-            QPushButton {
-                background: rgba(0, 229, 255, 0.1);
-                color: #00e5ff;
-                border: 1px solid rgba(0, 229, 255, 0.35);
-                border-radius: 12px;
-                padding: 0 24px;
-            }
-            QPushButton:hover {
-                background: rgba(0, 229, 255, 0.2);
-                border: 1px solid rgba(0, 229, 255, 0.6);
-            }
-        """)
+        yes_btn.setStyleSheet(_SS_CYAN_OUTLINE_BTN)
         yes_btn.clicked.connect(self._show_or_input)
         btn_row.addWidget(yes_btn)
 
@@ -6866,19 +6950,7 @@ class SetupOverlay(QWidget):
         or_save.setCursor(Qt.CursorShape.PointingHandCursor)
         or_save.setFixedHeight(42)
         or_save.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
-        or_save.setStyleSheet("""
-            QPushButton {
-                background: rgba(0, 229, 255, 0.1);
-                color: #00e5ff;
-                border: 1px solid rgba(0, 229, 255, 0.35);
-                border-radius: 12px;
-                padding: 0 24px;
-            }
-            QPushButton:hover {
-                background: rgba(0, 229, 255, 0.2);
-                border: 1px solid rgba(0, 229, 255, 0.6);
-            }
-        """)
+        or_save.setStyleSheet(_SS_CYAN_OUTLINE_BTN)
         or_save.clicked.connect(self._save_or_key)
         or_btn_row.addWidget(or_save)
 
@@ -6943,19 +7015,7 @@ class SetupOverlay(QWidget):
         c_continue.setCursor(Qt.CursorShape.PointingHandCursor)
         c_continue.setFixedHeight(42)
         c_continue.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
-        c_continue.setStyleSheet("""
-            QPushButton {
-                background: rgba(0, 229, 255, 0.1);
-                color: #00e5ff;
-                border: 1px solid rgba(0, 229, 255, 0.35);
-                border-radius: 12px;
-                padding: 0 24px;
-            }
-            QPushButton:hover {
-                background: rgba(0, 229, 255, 0.2);
-                border: 1px solid rgba(0, 229, 255, 0.6);
-            }
-        """)
+        c_continue.setStyleSheet(_SS_CYAN_OUTLINE_BTN)
         c_continue.clicked.connect(self._finish_color_stage)
         c_btn_row.addWidget(c_continue)
         
@@ -7021,7 +7081,7 @@ class SetupOverlay(QWidget):
     # ── STAGE 6: Neural Link Ignition ──────────────────────────────
     def _build_stage4(self):
         page = QWidget()
-        page.setStyleSheet("background: transparent;")
+        page.setStyleSheet(_SS_TRANSPARENT)
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
 
@@ -7085,7 +7145,7 @@ class SetupOverlay(QWidget):
             name_lbl, bar_lbl = self._module_labels[mod]
             name_lbl.setStyleSheet("color: #00e5ff; background: transparent; border: none; font-weight: bold;")
             bar_lbl.setText("██████████")
-            bar_lbl.setStyleSheet("color: #00e5ff; background: transparent; border: none;")
+            bar_lbl.setStyleSheet(_SS_CYAN_LABEL)
             self._call_js(f"if(window.setReactorSpeed) window.setReactorSpeed({5.0 + self._ignite_step * 4});")
             self._call_js("if(window.triggerPulse) window.triggerPulse();")
             self._ignite_step += 1
@@ -7113,6 +7173,8 @@ class SetupOverlay(QWidget):
 class VoiceWaveformVisualizer(QWidget):
     """
     Nine-band FFT visualizer driven only by received PCM audio frames.
+    Bars are deliberately chunky (5px wide, 3px gaps, 30px tall) with a
+    soft glow pass so voice activity reads at a glance across the room.
     """
     def __init__(self, bars: int = 14, parent=None):
         super().__init__(parent)
@@ -7122,9 +7184,9 @@ class VoiceWaveformVisualizer(QWidget):
         self._muted = False
         self._state = "idle"
         self._capture_frames = 0
-        self.setFixedSize(self._bar_count * 5 + 8, 22)
+        self.setFixedSize(self._bar_count * 8 + 8, 30)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setStyleSheet("background: transparent;")
+        self.setStyleSheet(_SS_TRANSPARENT)
 
         self._timer = QTimer(self)
         self._timer.setInterval(28)
@@ -7165,15 +7227,15 @@ class VoiceWaveformVisualizer(QWidget):
 
         w = self.width()
         h = self.height()
-        bar_w = 3.0
-        spacing = 2.0
+        bar_w = 5.0
+        spacing = 3.0
         total_w = self._bar_count * (bar_w + spacing) - spacing
         start_x = (w - total_w) / 2.0
 
         for i in range(self._bar_count):
-            bar_h = min(float(h - 2), 3.0 + self._levels[i] * (h - 5.0))
+            bar_h = min(float(h - 2), 5.0 + self._levels[i] * (h - 7.0))
             if self._muted:
-                bar_h = 2.0
+                bar_h = 3.0
 
             x = start_x + i * (bar_w + spacing)
             y = (h - bar_h) / 2.0
@@ -7182,11 +7244,19 @@ class VoiceWaveformVisualizer(QWidget):
             if self._capture_frames and color_state in {"idle", "standby", "listening"}:
                 color_state = "capturing"
             color = QColor("#ff3b30" if self._muted else state_color(color_state))
-            color.setAlpha(int(150 + self._levels[i] * 100))
+            color.setAlpha(min(255, int(150 + self._levels[i] * 100)))
 
-            painter.setBrush(QBrush(color))
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.drawRoundedRect(QRectF(x, y, bar_w, bar_h), 1.5, 1.5)
+            # Glow pass: wider, faint halo behind the solid bar.
+            glow = QColor(color)
+            glow.setAlpha(color.alpha() // 3)
+            painter.setBrush(QBrush(glow))
+            painter.drawRoundedRect(
+                QRectF(x - 2.0, y - 2.0, bar_w + 4.0, bar_h + 4.0), 4.5, 4.5
+            )
+            # Solid bar with fully rounded caps.
+            painter.setBrush(QBrush(color))
+            painter.drawRoundedRect(QRectF(x, y, bar_w, bar_h), 2.5, 2.5)
 
         painter.end()
 
@@ -7206,8 +7276,12 @@ class CommandBar(QWidget):
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setObjectName("CommandBar")
-        self.setFixedSize(580, 48)
-        self.setStyleSheet("background: transparent;")
+        # Flexible width: full 580px when the screen allows, shrinking
+        # (input first, then secondary buttons) on narrow displays.
+        self.setMinimumSize(380, 52)
+        self.setMaximumSize(640, 52)
+        self.resize(580, 52)
+        self.setStyleSheet(_SS_TRANSPARENT)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(4, 4, 4, 4)
@@ -7232,6 +7306,7 @@ class CommandBar(QWidget):
 
         # Helios-Ai mini logo
         logo_frame = QFrame()
+        self._logo_frame = logo_frame
         logo_frame.setFixedSize(32, 32)
         logo_frame.setStyleSheet("""
             QFrame {
@@ -7245,7 +7320,7 @@ class CommandBar(QWidget):
         logo_lbl = QLabel("H")
         logo_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         logo_lbl.setFont(QFont("Nirmala UI", 9, QFont.Weight.Bold))
-        logo_lbl.setStyleSheet("color: #00e5ff; background: transparent; border: none;")
+        logo_lbl.setStyleSheet(_SS_CYAN_LABEL)
         logo_lay.addWidget(logo_lbl)
         lay.addWidget(logo_frame)
 
@@ -7254,6 +7329,10 @@ class CommandBar(QWidget):
         self._input.setPlaceholderText("Tell Helios-Ai what to do...")
         self._input.setFont(QFont("Segoe UI", 9))
         self._input.setFixedHeight(32)
+        self._input.setMinimumWidth(110)
+        self._input.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
         self._input.setStyleSheet(f"""
             QLineEdit {{
                 background: rgba(255, 255, 255, 0.03);
@@ -7307,6 +7386,7 @@ class CommandBar(QWidget):
         lay.addWidget(mic)
 
         dev = QPushButton("DEV")
+        self._dev_btn = dev
         dev.setFixedSize(40, 28)
         dev.setCursor(Qt.CursorShape.PointingHandCursor)
         dev.setToolTip("Developer mode")
@@ -7328,7 +7408,7 @@ class CommandBar(QWidget):
         dev.clicked.connect(self.developer_clicked.emit)
         lay.addWidget(dev)
 
-        # Send button — golden accent
+        # Send button — electric cyan accent
         send = QPushButton()
         send.setFixedSize(32, 32)
         send.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -7356,8 +7436,17 @@ class CommandBar(QWidget):
 
         root.addWidget(frame)
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        # Secondary chrome yields before the input/waveform get squeezed.
+        if hasattr(self, "_dev_btn"):
+            self._dev_btn.setVisible(self.width() >= 500)
+        if hasattr(self, "_logo_frame"):
+            self._logo_frame.setVisible(self.width() >= 440)
+
     def show_near(self, anchor: QWidget):
         screen = QApplication.primaryScreen().availableGeometry()
+        self.resize(min(580, max(380, screen.width() - 24)), 52)
         geo = anchor.geometry()
         x = geo.center().x() - (self.width() // 2)
         y = geo.bottom() + 14
@@ -7409,7 +7498,7 @@ DEFAULT_PALETTE_COMMANDS = [
         "id": "snapshot_ws",
         "title": "Snapshot Workspace",
         "desc": "Capture active browser research tabs, open apps, and windows into a FlowState restore point",
-        "icon": "⚡",
+        "icon": "▲",
         "badge": "FlowState",
         "cmd": "snapshot workspace",
     },
@@ -7417,7 +7506,7 @@ DEFAULT_PALETTE_COMMANDS = [
         "id": "switch_ws",
         "title": "Restore / Switch Workspace",
         "desc": "Restore a previously saved FlowState workspace restoration point",
-        "icon": "⏱️",
+        "icon": "◷",
         "badge": "FlowState",
         "cmd": "switch workspace",
     },
@@ -7425,7 +7514,7 @@ DEFAULT_PALETTE_COMMANDS = [
         "id": "ultron_heal",
         "title": "Ultron Autonomous Diagnostics",
         "desc": "Inspect auto-heal sentry, patch history, AST sandbox, and runtime health",
-        "icon": "🛡️",
+        "icon": "◆",
         "badge": "Ultron",
         "cmd": "auto heal status",
     },
@@ -7433,7 +7522,7 @@ DEFAULT_PALETTE_COMMANDS = [
         "id": "trigger_test_bug",
         "title": "Trigger Autonomous Bug Test",
         "desc": "Simulate a live runtime malfunction and witness Ultron self-repair in real time",
-        "icon": "🧪",
+        "icon": "◐",
         "badge": "Ultron",
         "cmd": "trigger test bug",
     },
@@ -7441,7 +7530,7 @@ DEFAULT_PALETTE_COMMANDS = [
         "id": "toggle_globe",
         "title": "Planetary 3D Globe & Earth",
         "desc": "Launch holographic 3D Earth and street-level intelligence interface",
-        "icon": "🌐",
+        "icon": "◐",
         "badge": "Navigation",
         "cmd": "__action_toggle_globe__",
     },
@@ -7449,7 +7538,7 @@ DEFAULT_PALETTE_COMMANDS = [
         "id": "sys_diag",
         "title": "System Performance Report",
         "desc": "Retrieve real-time CPU, RAM, GPU, network, and battery diagnostics",
-        "icon": "📊",
+        "icon": "▦",
         "badge": "System",
         "cmd": "system diagnostics report",
     },
@@ -7457,7 +7546,7 @@ DEFAULT_PALETTE_COMMANDS = [
         "id": "screen_ai",
         "title": "Multimodal Vision Screen Scan",
         "desc": "Capture desktop screen and process active windows with multimodal vision",
-        "icon": "🖥️",
+        "icon": "▭",
         "badge": "Vision",
         "cmd": "process screen",
     },
@@ -7465,7 +7554,7 @@ DEFAULT_PALETTE_COMMANDS = [
         "id": "toggle_mute",
         "title": "Toggle Microphone / Voice Mute",
         "desc": "Mute or unmute the continuous microphone audio listener",
-        "icon": "🎙️",
+        "icon": "◉",
         "badge": "Audio",
         "cmd": "__action_toggle_mute__",
     },
@@ -7473,7 +7562,7 @@ DEFAULT_PALETTE_COMMANDS = [
         "id": "study_guard",
         "title": "Study Guard Attention Monitor",
         "desc": "Monitor study sessions, posture, and detect productivity distractions",
-        "icon": "📚",
+        "icon": "▤",
         "badge": "Focus",
         "cmd": "study guard status",
     },
@@ -7481,7 +7570,7 @@ DEFAULT_PALETTE_COMMANDS = [
         "id": "show_rules",
         "title": "Learned Behavioral Directives",
         "desc": "List autonomous rules learned through conversational self-improvement",
-        "icon": "🧠",
+        "icon": "◆",
         "badge": "Memory",
         "cmd": "list rules",
     },
@@ -7489,7 +7578,7 @@ DEFAULT_PALETTE_COMMANDS = [
         "id": "clear_workspace",
         "title": "Reset HUD Task Workspace",
         "desc": "Clear active operation telemetry and reset holographic deliverable wings",
-        "icon": "🧹",
+        "icon": "◐",
         "badge": "Workspace",
         "cmd": "__action_clear_workspace__",
     },
@@ -7544,8 +7633,8 @@ class OmniCommandPalette(QDialog):
         search_box = QHBoxLayout()
         search_box.setSpacing(10)
 
-        search_icon = QLabel("🔍")
-        search_icon.setFont(QFont("Segoe UI Emoji", 13))
+        search_icon = QLabel("◎")
+        search_icon.setFont(QFont("Segoe UI", 13))
         search_icon.setStyleSheet("color: #00e5ff; background: transparent;")
         search_box.addWidget(search_icon)
 
@@ -7588,12 +7677,12 @@ class OmniCommandPalette(QDialog):
         chips_lay = QHBoxLayout()
         chips_lay.setSpacing(6)
         chips = [
-            ("⚡ Snapshot", "snapshot workspace"),
-            ("🛡️ Ultron Status", "auto heal status"),
-            ("🌐 3D Globe", "__action_toggle_globe__"),
-            ("🎙️ Toggle Mic", "__action_toggle_mute__"),
-            ("📊 Diagnostics", "system diagnostics report"),
-            ("🧪 Test Bug", "trigger test bug"),
+            ("▲ Snapshot", "snapshot workspace"),
+            ("◆ Ultron Status", "auto heal status"),
+            ("◐ 3D Globe", "__action_toggle_globe__"),
+            ("◉ Toggle Mic", "__action_toggle_mute__"),
+            ("▦ Diagnostics", "system diagnostics report"),
+            ("◐ Test Bug", "trigger test bug"),
         ]
         for chip_title, chip_cmd in chips:
             btn = QPushButton(chip_title)
@@ -7638,7 +7727,7 @@ class OmniCommandPalette(QDialog):
             }
         """)
         self._list_container = QWidget()
-        self._list_container.setStyleSheet("background: transparent;")
+        self._list_container.setStyleSheet(_SS_TRANSPARENT)
         self._list_lay = QVBoxLayout(self._list_container)
         self._list_lay.setContentsMargins(0, 4, 0, 4)
         self._list_lay.setSpacing(4)
@@ -7684,7 +7773,7 @@ class OmniCommandPalette(QDialog):
                 "id": "custom_query",
                 "title": f'Ask Helios-Ai: "{text.strip()}"',
                 "desc": "Submit prompt directly to Helios-Ai agent",
-                "icon": "💬",
+                "icon": "▭",
                 "badge": "Query",
                 "cmd": text.strip(),
             })
@@ -7718,9 +7807,9 @@ class OmniCommandPalette(QDialog):
             i_lay.setContentsMargins(12, 8, 12, 8)
             i_lay.setSpacing(10)
 
-            icon_lbl = QLabel(cmd_item.get("icon", "⚡"))
+            icon_lbl = QLabel(cmd_item.get("icon", "▲"))
             icon_lbl.setFont(QFont("Segoe UI Emoji", 12))
-            icon_lbl.setStyleSheet("background: transparent;")
+            icon_lbl.setStyleSheet(_SS_TRANSPARENT)
             i_lay.addWidget(icon_lbl)
 
             text_box = QVBoxLayout()
@@ -7902,7 +7991,7 @@ class ScanningOverlay(QWidget):
         self._boxes = [] 
         self._context_lines = []
         
-        self.GOLD = QColor("#00E5FF")
+        self.CYAN = QColor("#00E5FF")
 
     def set_message(self, text: str, sub: str | None = None):
         self._text = (text or "SCANNING SCREEN").upper()
@@ -8909,9 +8998,9 @@ class UltronMalfunctionDialog(QDialog):
         head_layout = QHBoxLayout()
         head_layout.setSpacing(8)
 
-        self._title_icon = QLabel("🚨")
+        self._title_icon = QLabel("△")
         self._title_icon.setFont(QFont("Segoe UI Emoji", 14))
-        self._title_icon.setStyleSheet("background: transparent;")
+        self._title_icon.setStyleSheet(_SS_TRANSPARENT)
         head_layout.addWidget(self._title_icon)
 
         self._title_lbl = QLabel("ULTRON AUTONOMOUS SELF-REPAIR")
@@ -8981,7 +9070,7 @@ class UltronMalfunctionDialog(QDialog):
             }
         """)
         diff_inner = QWidget()
-        diff_inner.setStyleSheet("background: transparent;")
+        diff_inner.setStyleSheet(_SS_TRANSPARENT)
         self._diff_lay = QVBoxLayout(diff_inner)
         self._diff_lay.setContentsMargins(8, 8, 8, 8)
         self._diff_lay.setSpacing(6)
@@ -9063,11 +9152,11 @@ class UltronMalfunctionDialog(QDialog):
         replacement_chunk = data.get("replacement_chunk") or ""
 
         line_str = f" (line {line_num})" if line_num else ""
-        self._target_lbl.setText(f"📁 {file_name}{line_str}")
-        self._exc_lbl.setText(f"💥 {exc_type}: {exc_msg}")
+        self._target_lbl.setText(f"▤ {file_name}{line_str}")
+        self._exc_lbl.setText(f"✕ {exc_type}: {exc_msg}")
 
         if explanation:
-            self._explanation_lbl.setText(f"🔍 Analysis: {explanation}")
+            self._explanation_lbl.setText(f"◎ Analysis: {explanation}")
 
         if target_chunk:
             self._diff_target.setText(f"- REMOVING:\n{target_chunk.strip()}")
@@ -9094,7 +9183,7 @@ class UltronMalfunctionDialog(QDialog):
                     border-radius: 16px;
                 }}
             """)
-            self._title_icon.setText("🛡️")
+            self._title_icon.setText("◆")
             self._title_lbl.setText("ULTRON SELF-REPAIR COMPLETED")
             self._title_lbl.setStyleSheet(f"color: {C.GREEN}; background: transparent; letter-spacing: 1px;")
             self._protocol_badge.setText("SYSTEM HEALTHY")
@@ -9135,7 +9224,7 @@ class MeetingOverlay(QWidget):
         self._collapsed_height = 58
         self._collapsed = False
         self.setFixedHeight(self._expanded_height)
-        self.setStyleSheet("background: transparent;")
+        self.setStyleSheet(_SS_TRANSPARENT)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -9719,7 +9808,7 @@ class FloatingGestureCard(QWidget):
         self.lay.setContentsMargins(0, 0, 0, 0)
         self.lay.setSpacing(8)
         
-        self.btn = QPushButton("🖐 Gestures")
+        self.btn = QPushButton("◆ Gestures")
         self.btn.setFixedSize(100, 36)
         self.btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn.setStyleSheet(
@@ -9859,7 +9948,7 @@ class MainWindow(QMainWindow):
         self._embedded_browser_window = None
 
         central = BackgroundWidget(BACKGROUND_IMAGE_FILE if BACKGROUND_IMAGE_FILE.exists() else None)
-        central.setStyleSheet("background: transparent;")
+        central.setStyleSheet(_SS_TRANSPARENT)
         self._bg_widget = central
         self.setCentralWidget(central)
 
@@ -9871,9 +9960,10 @@ class MainWindow(QMainWindow):
         body.setSpacing(0)
 
         self._taskbar = QWidget()
-        self._taskbar.setStyleSheet("background: transparent;")
+        self._taskbar.setStyleSheet(_SS_TRANSPARENT)
         taskbar_lay = QHBoxLayout(self._taskbar)
         taskbar_lay.setContentsMargins(10, 10, 10, 10)
+        taskbar_lay.setSpacing(8)
         
         self._btn_dashboard = QPushButton("Dashboard")
         self._btn_chat = QPushButton("Chat")
@@ -9881,7 +9971,7 @@ class MainWindow(QMainWindow):
 
         for btn in (self._btn_dashboard, self._btn_chat, self._btn_settings):
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.setStyleSheet(f"QPushButton {{ background: rgba(12,14,18,200); color: {C.WHITE}; border: 1px solid {C.BORDER_B}; border-radius: 8px; padding: 5px 15px; font-weight: bold; font-family: 'Segoe UI'; font-size: 13px; }} QPushButton:hover {{ color: {C.PRI}; border: 1px solid {C.PRI}; }}")
+            btn.setStyleSheet(_nav_button_style(False))
         
         self._status_badge = QLabel("● ONLINE")
         self._status_badge.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
@@ -9911,20 +10001,26 @@ class MainWindow(QMainWindow):
 
         self._live_sub_speaker = QLabel("● LISTENING")
         self._live_sub_speaker.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
-        self._live_sub_speaker.setStyleSheet("color: #00e5ff; background: transparent; border: none;")
+        self._live_sub_speaker.setStyleSheet(_SS_CYAN_LABEL)
 
-        self._live_sub_text = QLabel("Listening for voice...")
+        self._live_sub_text = _ElidingLabel("Listening for voice...")
         self._live_sub_text.setFont(QFont("Segoe UI", 9))
         self._live_sub_text.setStyleSheet("color: #ffffff; background: transparent; border: none;")
 
         sub_lay.addWidget(self._live_sub_speaker)
-        sub_lay.addWidget(self._live_sub_text)
-        taskbar_lay.addWidget(self._live_subtitle_pill)
-
-        taskbar_lay.addStretch()
+        sub_lay.addWidget(self._live_sub_text, stretch=1)
+        # The pill is the flexible element: it grows with spare width and
+        # its text elides at narrow widths instead of pushing the nav
+        # buttons off the edge / overlapping them.
+        self._live_subtitle_pill.setMinimumWidth(120)
+        self._live_subtitle_pill.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+        )
+        taskbar_lay.addWidget(self._live_subtitle_pill, stretch=1)
 
         # Omni-Command Palette Quick Launcher
-        self._btn_search = QPushButton("🔍 Search / Palette (Ctrl+K)")
+        self._btn_search = QPushButton("◎ Search / Palette (Ctrl+K)")
+        self._btn_search.setToolTip("Search / command palette (Ctrl+K)")
         self._btn_search.setCursor(Qt.CursorShape.PointingHandCursor)
         self._btn_search.setStyleSheet(f"""
             QPushButton {{
@@ -9949,7 +10045,6 @@ class MainWindow(QMainWindow):
         taskbar_lay.addWidget(self._btn_dashboard)
         taskbar_lay.addWidget(self._btn_chat)
         taskbar_lay.addWidget(self._btn_settings)
-        taskbar_lay.addStretch()
 
         root.addWidget(self._taskbar)
 
@@ -10336,11 +10431,11 @@ class MainWindow(QMainWindow):
         if hasattr(self, "_btn_chat"):
             if not getattr(self, "_right_collapsed", False):
                 self._btn_chat.setStyleSheet(
-                    f"QPushButton {{ background: rgba(0, 229, 255, 0.18); color: {C.PRI}; border: 1px solid {C.PRI}; border-radius: 8px; padding: 5px 15px; font-weight: bold; font-family: 'Segoe UI'; font-size: 13px; }}"
+                    _nav_button_style(True)
                 )
             else:
                 self._btn_chat.setStyleSheet(
-                    f"QPushButton {{ background: rgba(12,14,18,200); color: {C.WHITE}; border: 1px solid {C.BORDER_B}; border-radius: 8px; padding: 5px 15px; font-weight: bold; font-family: 'Segoe UI'; font-size: 13px; }} QPushButton:hover {{ color: {C.PRI}; border: 1px solid {C.PRI}; }}"
+                    _nav_button_style(False)
                 )
         if hasattr(self, "_center_panel"):
             self._center_panel.update()
@@ -10361,20 +10456,20 @@ class MainWindow(QMainWindow):
         if hasattr(self, "_btn_dashboard"):
             if cur_idx == 0:
                 self._btn_dashboard.setStyleSheet(
-                    f"QPushButton {{ background: rgba(0, 229, 255, 0.18); color: {C.PRI}; border: 1px solid {C.PRI}; border-radius: 8px; padding: 5px 15px; font-weight: bold; font-family: 'Segoe UI'; font-size: 13px; }}"
+                    _nav_button_style(True)
                 )
             else:
                 self._btn_dashboard.setStyleSheet(
-                    f"QPushButton {{ background: rgba(12,14,18,200); color: {C.WHITE}; border: 1px solid {C.BORDER_B}; border-radius: 8px; padding: 5px 15px; font-weight: bold; font-family: 'Segoe UI'; font-size: 13px; }} QPushButton:hover {{ color: {C.PRI}; border: 1px solid {C.PRI}; }}"
+                    _nav_button_style(False)
                 )
         if hasattr(self, "_btn_settings"):
             if cur_idx in (3, 4):
                 self._btn_settings.setStyleSheet(
-                    f"QPushButton {{ background: rgba(0, 229, 255, 0.18); color: {C.PRI}; border: 1px solid {C.PRI}; border-radius: 8px; padding: 5px 15px; font-weight: bold; font-family: 'Segoe UI'; font-size: 13px; }}"
+                    _nav_button_style(True)
                 )
             else:
                 self._btn_settings.setStyleSheet(
-                    f"QPushButton {{ background: rgba(12,14,18,200); color: {C.WHITE}; border: 1px solid {C.BORDER_B}; border-radius: 8px; padding: 5px 15px; font-weight: bold; font-family: 'Segoe UI'; font-size: 13px; }} QPushButton:hover {{ color: {C.PRI}; border: 1px solid {C.PRI}; }}"
+                    _nav_button_style(False)
                 )
 
 
@@ -10434,9 +10529,23 @@ class MainWindow(QMainWindow):
             if service is not None:
                 self._devices_page.refresh(force=True)
 
+    def _apply_narrow_layout(self):
+        """Hide/shorten secondary taskbar labels before they can overlap
+        the nav buttons at narrow widths (window minimum is 820px)."""
+        width = self.width()
+        speaker = getattr(self, "_live_sub_speaker", None)
+        if speaker is not None:
+            speaker.setVisible(width >= 1060)
+        search = getattr(self, "_btn_search", None)
+        if search is not None:
+            label = "◎ Search / Palette (Ctrl+K)" if width >= 1060 else "◎ Search"
+            if search.text() != label:
+                search.setText(label)
+
     def resizeEvent(self, event):
         if event:
             super().resizeEvent(event)
+        self._apply_narrow_layout()
         if self._overlay and self._overlay.isVisible() and self.centralWidget():
             cw = self.centralWidget()
             self._overlay.setGeometry(0, 0, cw.width(), cw.height())
@@ -11129,7 +11238,7 @@ class MainWindow(QMainWindow):
             if hasattr(self, "_live_sub_speaker") and self._live_sub_speaker:
                 self._live_sub_speaker.setText(f"● {speaker_upper}")
                 if speaker_upper in ("YOU", "USER"):
-                    self._live_sub_speaker.setStyleSheet("color: #00e5ff; background: transparent; border: none;")
+                    self._live_sub_speaker.setStyleSheet(_SS_CYAN_LABEL)
                 elif speaker_upper in ("HELIOS-AI", "AI", "MODEL"):
                     self._live_sub_speaker.setStyleSheet("color: #10b981; background: transparent; border: none;")
                 else:
@@ -11177,7 +11286,7 @@ class MainWindow(QMainWindow):
         # Update input placeholder cleanly on completion
         if not is_interim and hasattr(self, "_input") and self._input and not self._input.hasFocus():
             if speaker_upper in ("YOU", "USER"):
-                self._input.setPlaceholderText(f"🎤 Heard: \"{clean_text}\"")
+                self._input.setPlaceholderText(f"◉ Heard: \"{clean_text}\"")
 
         # Idle auto-reset timer (reset back to friendly prompt after 7 seconds of inactivity)
         if not is_interim:
@@ -11297,13 +11406,13 @@ class MainWindow(QMainWindow):
         # Update top taskbar status badge
         if hasattr(self, "_status_badge"):
             badge_map = {
-                "CAPTURING": ("◉ CAPTURING", "#00bfff", "rgba(0, 191, 255, 0.4)", "rgba(0, 191, 255, 0.08)"),
+                "CAPTURING": ("◉ CAPTURING", "#00e5ff", "rgba(0, 229, 255, 0.4)", "rgba(0, 229, 255, 0.08)"),
                 "LISTENING":  ("◉ LISTENING",  "#00e5ff", "rgba(0, 229, 255, 0.4)",  "rgba(0, 229, 255, 0.08)"),
                 "SPEAKING":   ("◈ SPEAKING",   "#00e5ff", "rgba(0, 229, 255, 0.5)",  "rgba(0, 229, 255, 0.12)"),
-                "THINKING":   ("◒ THINKING",   "#ff9100", "rgba(255, 145, 0, 0.45)", "rgba(255, 145, 0, 0.08)"),
-                "PROCESSING": ("◒ PROCESSING", "#ff9100", "rgba(255, 145, 0, 0.45)", "rgba(255, 145, 0, 0.08)"),
-                "EXECUTING":  ("⚡ EXECUTING",  "#7c4dff", "rgba(124, 77, 255, 0.45)","rgba(124, 77, 255, 0.08)"),
-                "WORKING":    ("⚡ WORKING",    "#7c4dff", "rgba(124, 77, 255, 0.45)","rgba(124, 77, 255, 0.08)"),
+                "THINKING":   ("◒ THINKING",   "#a855f7", "rgba(168, 85, 247, 0.45)", "rgba(168, 85, 247, 0.08)"),
+                "PROCESSING": ("◒ PROCESSING", "#a855f7", "rgba(168, 85, 247, 0.45)", "rgba(168, 85, 247, 0.08)"),
+                "EXECUTING":  ("▲ EXECUTING",  "#22c55e", "rgba(34, 197, 94, 0.45)", "rgba(34, 197, 94, 0.08)"),
+                "WORKING":    ("▲ WORKING",    "#22c55e", "rgba(34, 197, 94, 0.45)", "rgba(34, 197, 94, 0.08)"),
                 "MUTED":      ("⊗ MUTED",      "#ff3b30", "rgba(255, 59, 48, 0.45)", "rgba(255, 59, 48, 0.08)"),
                 "SCANNING":   ("◓ SCANNING",   "#37ff5f", "rgba(55, 255, 95, 0.45)", "rgba(55, 255, 95, 0.08)"),
             }
@@ -11348,8 +11457,13 @@ class MainWindow(QMainWindow):
                 "MUTED":    "● MUTED",
             }.get(state, "● ONLINE")
             self._status_chip.setText(chip_text)
-            color = C.PRI if state == "MUTED" else C.GREEN if state in ("LISTENING", "SPEAKING") else C.WHITE
-            border = C.PRI if state in ("MUTED", "THINKING") else "rgba(255,255,255,0.12)"
+            color = (
+                C.RED if state == "MUTED"
+                else "#a855f7" if state in ("THINKING", "PROCESSING")
+                else "#00e5ff" if state in ("LISTENING", "CAPTURING", "SPEAKING")
+                else C.WHITE
+            )
+            border = color if state in ("MUTED", "THINKING", "PROCESSING") else "rgba(255,255,255,0.12)"
             self._status_chip.setStyleSheet(
                 f"color: {color}; background: rgba(11,12,16,238); border: 1px solid {border}; border-radius: 999px; padding: 7px 14px;"
             )
@@ -11361,7 +11475,7 @@ class MainWindow(QMainWindow):
             }.get(state, "Online")
             self._time_status_lbl.setText(status_text)
             self._time_status_lbl.setStyleSheet(
-                f"color: {C.GREEN if state in ('LISTENING', 'SPEAKING') else C.RED if state == 'MUTED' else C.WHITE}; background: transparent;"
+                f"color: {'#00e5ff' if state in ('LISTENING', 'CAPTURING', 'SPEAKING') else '#a855f7' if state in ('THINKING', 'PROCESSING') else C.RED if state == 'MUTED' else C.WHITE}; background: transparent;"
             )
         if hasattr(self, "_task_card"):
             if state in ("THINKING", "PROCESSING", "EXECUTING", "WORKING"):
@@ -11700,14 +11814,14 @@ class MainWindow(QMainWindow):
         stage.addLayout(command_row, stretch=1)
 
         self._command_panel = QWidget()
-        self._command_panel.setStyleSheet("background: transparent;")
+        self._command_panel.setStyleSheet(_SS_TRANSPARENT)
         cmd_lay = QVBoxLayout(self._command_panel)
         cmd_lay.setContentsMargins(0, 0, 0, 16)
         cmd_lay.setSpacing(10)
         # Central Live Subtitle Banner (Directly below central 3D neural orb / waveform)
         self._desktop_subtitle_bar = QFrame()
         self._desktop_subtitle_bar.setObjectName("DesktopSubtitleBar")
-        self._desktop_subtitle_bar.setMinimumWidth(320)
+        self._desktop_subtitle_bar.setMinimumWidth(240)
         self._desktop_subtitle_bar.setMaximumWidth(840)
         self._desktop_subtitle_bar.setFixedHeight(50)
         self._desktop_subtitle_bar.setStyleSheet("""
@@ -11735,7 +11849,7 @@ class MainWindow(QMainWindow):
         """)
         sub_layout.addWidget(self._desktop_sub_badge, 0, Qt.AlignmentFlag.AlignVCenter)
 
-        self._desktop_sub_text = QLabel("Listening for voice commands... (say 'Open Chrome' or ask anything)")
+        self._desktop_sub_text = _ElidingLabel("Listening for voice commands... (say 'Open Chrome' or ask anything)")
         self._desktop_sub_text.setFont(QFont("Segoe UI", 11, QFont.Weight.Medium))
         self._desktop_sub_text.setStyleSheet("color: #ffffff; background: transparent; border: none;")
         self._desktop_sub_text.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
@@ -11744,7 +11858,7 @@ class MainWindow(QMainWindow):
         sub_wrapper = QHBoxLayout()
         sub_wrapper.setContentsMargins(0, 0, 0, 4)
         sub_wrapper.addStretch(1)
-        sub_wrapper.addWidget(self._desktop_subtitle_bar, 0)
+        sub_wrapper.addWidget(self._desktop_subtitle_bar, 1)
         sub_wrapper.addStretch(1)
         cmd_lay.addLayout(sub_wrapper)
 
@@ -11754,7 +11868,7 @@ class MainWindow(QMainWindow):
         self._home_page = HeliosAiHomePage()
         self._devices_page = HeliosAiConnectDevicesPage(self)
         self._center_stack = QStackedWidget()
-        self._center_stack.setStyleSheet("background: transparent; border: none;")
+        self._center_stack.setStyleSheet(_SS_TRANSPARENT_BORDERLESS)
         self._center_stack.addWidget(w)
         self._center_stack.addWidget(self._home_page)
         self._center_stack.addWidget(self._devices_page)
@@ -11825,10 +11939,10 @@ class MainWindow(QMainWindow):
         root_lay.addLayout(header_bar)
 
         self._right_stack = QStackedWidget()
-        self._right_stack.setStyleSheet("background: transparent; border: none;")
+        self._right_stack.setStyleSheet(_SS_TRANSPARENT_BORDERLESS)
 
         self._right_content = QWidget()
-        self._right_content.setStyleSheet("background: transparent;")
+        self._right_content.setStyleSheet(_SS_TRANSPARENT)
         chat_lay = QVBoxLayout(self._right_content)
         chat_lay.setContentsMargins(0, 4, 0, 0)
         chat_lay.setSpacing(8)
@@ -11842,7 +11956,7 @@ class MainWindow(QMainWindow):
 
         self._settings_sidebar = SystemConnectivitySidebar()
         self._empty_right = QWidget()
-        self._empty_right.setStyleSheet("background: transparent;")
+        self._empty_right.setStyleSheet(_SS_TRANSPARENT)
 
         self._right_stack.addWidget(self._right_content)
         self._right_stack.addWidget(self._settings_sidebar)
@@ -11885,6 +11999,10 @@ class MainWindow(QMainWindow):
         self._input.setPlaceholderText("Ask Helios-Ai anything...")
         self._input.setFont(QFont("Segoe UI", 10))
         self._input.setFixedHeight(50)
+        self._input.setMinimumWidth(80)
+        self._input.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
         self._input.setStyleSheet(f"""
             QLineEdit {{
                 background: transparent;
@@ -12010,7 +12128,7 @@ class SystemConnectivitySidebar(QFrame):
         s_lay = QVBoxLayout(self._status_card)
         s_lay.setContentsMargins(16, 14, 16, 14)
         s_lay.setSpacing(10)
-        self._online_lbl = QLabel("ΓùÅ System Online")
+        self._online_lbl = QLabel("● System Online")
         self._online_lbl.setStyleSheet("color: #35ff75; font-weight: 700;")
         self._desc_lbl = QLabel("All systems are operational.")
         self._desc_lbl.setStyleSheet(f"color: {C.TEXT_MED};")
@@ -12023,7 +12141,7 @@ class SystemConnectivitySidebar(QFrame):
             row = QHBoxLayout()
             row.setContentsMargins(0, 4, 0, 4)
             row.setSpacing(10)
-            icon = QLabel("Γùî")
+            icon = QLabel("◎")
             icon.setFixedWidth(18)
             icon.setStyleSheet(f"color: {C.WHITE};")
             key_lbl = QLabel(label)
@@ -12046,19 +12164,19 @@ class SystemConnectivitySidebar(QFrame):
         self._quick_actions = QVBoxLayout()
         self._quick_actions.setSpacing(10)
         lay.addLayout(self._quick_actions)
-        self._mk_quick_action("Γå╗ Restart Helios-Ai", QStyle.StandardPixmap.SP_BrowserReload, self._restart)
-        self._mk_quick_action("Γƒ│ Reload Configuration", QStyle.StandardPixmap.SP_BrowserReload, self._reload)
-        self._mk_quick_action("≡ƒôü Open Data Folder", QStyle.StandardPixmap.SP_DirOpenIcon, self._open_data_folder)
-        self._mk_quick_action("≡ƒôä View Logs", QStyle.StandardPixmap.SP_FileDialogDetailedView, self._view_logs)
-        self._mk_quick_action("Γ¼ç Check for Updates", QStyle.StandardPixmap.SP_ArrowDown, self._check_updates)
+        self._mk_quick_action("↻ Restart Helios-Ai", QStyle.StandardPixmap.SP_BrowserReload, self._restart)
+        self._mk_quick_action("↻ Reload Configuration", QStyle.StandardPixmap.SP_BrowserReload, self._reload)
+        self._mk_quick_action("▤ Open Data Folder", QStyle.StandardPixmap.SP_DirOpenIcon, self._open_data_folder)
+        self._mk_quick_action("▤ View Logs", QStyle.StandardPixmap.SP_FileDialogDetailedView, self._view_logs)
+        self._mk_quick_action("↓ Check for Updates", QStyle.StandardPixmap.SP_ArrowDown, self._check_updates)
 
         tip = QFrame()
-        tip.setStyleSheet("QFrame { background: rgba(24, 18, 8, 0.85); border: 1px solid rgba(255, 191, 0, 0.22); border-radius: 14px; }")
+        tip.setStyleSheet(_SS_SECURITY_TIP)
         tip_lay = QVBoxLayout(tip)
         tip_lay.setContentsMargins(16, 14, 16, 14)
         tip_lay.setSpacing(8)
         tip_title = QLabel("Security Tip")
-        tip_title.setStyleSheet("color: #ffbf00; font-weight: 700;")
+        tip_title.setStyleSheet(_SS_SECURITY_TIP_TITLE)
         tip_body = QLabel('"Never share your API keys with anyone."')
         tip_body.setWordWrap(True)
         tip_body.setStyleSheet(f"color: {C.TEXT_MED};")
@@ -12156,9 +12274,9 @@ class SettingsHubPage(QWidget):
         cards_lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         cards_data = [
-            ("Helios-Ai Home", "Configure smart home integrations", "🏠", 1),
-            ("Devices", "Manage and control connected hardware", "🔌", 2),
-            ("System & Connect", "Configure providers and api preferences", "⚙️", 3)
+            ("Helios-Ai Home", "Configure smart home integrations", "⌂", 1),
+            ("Devices", "Manage and control connected hardware", "▣", 2),
+            ("System & Connect", "Configure providers and api preferences", "⚙", 3)
         ]
 
         for title_text, desc_text, icon_emoji, target_idx in cards_data:
@@ -12184,7 +12302,7 @@ class SettingsHubPage(QWidget):
             icon_lbl = QLabel(icon_emoji)
             icon_lbl.setFont(QFont("Segoe UI", 36))
             icon_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            icon_lbl.setStyleSheet("background: transparent; border: none;")
+            icon_lbl.setStyleSheet(_SS_TRANSPARENT_BORDERLESS)
             card_lay.addWidget(icon_lbl)
 
             t = QLabel(title_text)
@@ -12290,7 +12408,7 @@ class SystemConnectivityPage(QWidget):
         self._scroll = QScrollArea()
         self._scroll.setFrameShape(QFrame.Shape.NoFrame)
         self._scroll.setWidgetResizable(True)
-        self._scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        self._scroll.setStyleSheet(_SS_SCROLL_TRANSPARENT)
         root.addWidget(self._scroll)
 
         self._content = QWidget()
@@ -12300,7 +12418,7 @@ class SystemConnectivityPage(QWidget):
         lay.setSpacing(16)
 
         header = QFrame()
-        header.setStyleSheet("background: transparent; border: none;")
+        header.setStyleSheet(_SS_TRANSPARENT_BORDERLESS)
         h_lay = QVBoxLayout(header)
         h_lay.setContentsMargins(0, 0, 0, 0)
         h_lay.setSpacing(6)
@@ -12379,8 +12497,8 @@ class SystemConnectivityPage(QWidget):
         if not key:
             return "Not set"
         if len(key) <= 8:
-            return "ΓÇóΓÇóΓÇóΓÇóΓÇóΓÇóΓÇóΓÇó"
-        return f"{key[:4]}ΓÇóΓÇóΓÇóΓÇóΓÇóΓÇóΓÇóΓÇó{key[-4:]}"
+            return "••••••••"
+        return f"{key[:4]}••••••••{key[-4:]}"
 
     def _provider_row(self, name: str, key: str, model: str, setting_key: str):
         row = QFrame()
@@ -12501,7 +12619,7 @@ class SystemConnectivityPage(QWidget):
         self._spotify_save_btn.clicked.connect(self._handle_spotify_save)
         s_btns_row.addWidget(self._spotify_save_btn)
 
-        self._spotify_auth_btn = QPushButton("🔗 Authenticate in Browser")
+        self._spotify_auth_btn = QPushButton("↗ Authenticate in Browser")
         self._spotify_auth_btn.setStyleSheet(f"""
             QPushButton {{
                 background: rgba(0, 229, 255, 0.12);
@@ -12530,7 +12648,7 @@ class SystemConnectivityPage(QWidget):
 
         s_lay.addLayout(s_btns_row)
 
-        spotify_tip = QLabel("Tip: In developer.spotify.com/dashboard ➔ Settings ➔ add 'http://127.0.0.1:8888/callback' to Redirect URIs and save.")
+        spotify_tip = QLabel("Tip: In developer.spotify.com/dashboard → Settings → add 'http://127.0.0.1:8888/callback' to Redirect URIs and save.")
         spotify_tip.setStyleSheet(f"color: {C.TEXT_DIM}; font-size: 10px;")
         spotify_tip.setWordWrap(True)
         s_lay.addWidget(spotify_tip)
@@ -12558,7 +12676,7 @@ class SystemConnectivityPage(QWidget):
         self._ig_status_lbl.setStyleSheet(f"color: {C.TEXT_DIM}; font-size: 11px; font-weight: bold; margin-bottom: 4px;")
         ig_lay.addWidget(self._ig_status_lbl)
 
-        self._ig_browser_btn = QPushButton("🌐 Connect via Browser (Recommended)")
+        self._ig_browser_btn = QPushButton("◐ Connect via Browser (Recommended)")
         self._ig_browser_btn.setStyleSheet(f"background: {C.PRI}; color: {C.DARK}; font-weight: bold; padding: 7px; border-radius: 4px;")
         self._ig_browser_btn.setToolTip("Opens Instagram in a genuine browser window. Login once, solve 2FA easily, and never get blocked by Meta.")
         self._ig_browser_btn.clicked.connect(self._handle_ig_browser_connect)
@@ -12600,7 +12718,7 @@ class SystemConnectivityPage(QWidget):
         self._ig_connect_btn.clicked.connect(self._handle_ig_connect)
         ig_btns_row.addWidget(self._ig_connect_btn)
 
-        self._ig_cookie_btn = QPushButton("🍪 Connect via Cookie")
+        self._ig_cookie_btn = QPushButton("● Connect via Cookie")
         self._ig_cookie_btn.setToolTip("Fastest 100% reliable login bypassing all Meta security checks: paste your browser sessionid cookie.")
         self._ig_cookie_btn.clicked.connect(self._handle_ig_cookie_dialog)
         ig_btns_row.addWidget(self._ig_cookie_btn)
@@ -12779,7 +12897,7 @@ class SystemConnectivityPage(QWidget):
         # Engine Status Row
         status_row = QHBoxLayout()
         is_online = local_brain.is_available()
-        status_text = "🟢 Local Engine Online (Ollama)" if is_online else "🔴 Local Engine Offline"
+        status_text = "● Local Engine Online (Ollama)" if is_online else "● Local Engine Offline"
         self._local_status_lbl = QLabel(status_text)
         self._local_status_lbl.setStyleSheet("color: #00ffaa; font-weight: bold;" if is_online else "color: #ff5555; font-weight: bold;")
         status_row.addWidget(QLabel("Engine Status:"))
@@ -12810,14 +12928,14 @@ class SystemConnectivityPage(QWidget):
             saved_model = self._load_app_settings().get("local_ai_model", "qwen2.5:3b")
             self._local_model_combo.setCurrentText(saved_model)
             online = local_brain.is_available()
-            self._local_status_lbl.setText("🟢 Local Engine Online (Ollama)" if online else "🔴 Local Engine Offline")
+            self._local_status_lbl.setText("● Local Engine Online (Ollama)" if online else "● Local Engine Offline")
             self._local_status_lbl.setStyleSheet("color: #00ffaa; font-weight: bold;" if online else "color: #ff5555; font-weight: bold;")
 
         _populate_models()
         self._local_model_combo.currentTextChanged.connect(lambda t: self._set_setting("local_ai_model", t))
         model_row.addWidget(self._local_model_combo, 1)
 
-        btn_refresh = QPushButton("🔄 Refresh")
+        btn_refresh = QPushButton("↻ Refresh")
         btn_refresh.setFixedWidth(85)
         btn_refresh.setStyleSheet("background: rgba(255, 255, 255, 0.1); border-radius: 4px; padding: 5px;")
         btn_refresh.clicked.connect(_populate_models)
@@ -12826,7 +12944,7 @@ class SystemConnectivityPage(QWidget):
 
         # 1-Click Model Download Helper Button
         action_row = QHBoxLayout()
-        btn_pull = QPushButton("📥 Pull Qwen 2.5 (3B)")
+        btn_pull = QPushButton("↓ Pull Qwen 2.5 (3B)")
         btn_pull.setStyleSheet("background: rgba(0, 255, 170, 0.15); color: #00ffaa; border: 1px solid #00ffaa; border-radius: 4px; padding: 6px;")
         def _on_download_click():
             btn_pull.setText("⏳ Downloading model in background...")
@@ -12847,7 +12965,7 @@ class SystemConnectivityPage(QWidget):
         # Dedicated Offline Mode Toggle
         is_offline_mode = bool(self._load_app_settings().get("offline_mode_enabled", False))
         self._offline_mode_btn = self._mk_toggle(
-            "🔒 Offline Mode (Air-Gapped: 100% Local Inference & Speech)",
+            "■ Offline Mode (Air-Gapped: 100% Local Inference & Speech)",
             is_offline_mode,
             self._toggle_offline_mode
         )
@@ -12930,12 +13048,12 @@ class SystemConnectivityPage(QWidget):
         self._pick_theme_btn = QPushButton("Pick Color Palette")
         self._pick_theme_btn.clicked.connect(self._pick_theme_color)
         
-        current_theme = "Gold"
+        current_theme = "Cyan"
         try:
             if APP_SETTINGS_FILE.exists():
                 with open(APP_SETTINGS_FILE, "r", encoding="utf-8") as f:
                     _d = json.load(f)
-                    current_theme = _d.get("app_theme", "Gold")
+                    current_theme = _d.get("app_theme", "Cyan")
         except:
             pass
             
@@ -13050,11 +13168,11 @@ class SystemConnectivityPage(QWidget):
         ah_lay.addLayout(ah_btn_row)
 
         test_row = QHBoxLayout()
-        self._ah_trigger_bug_btn = QPushButton("⚡ Trigger Test Bug")
+        self._ah_trigger_bug_btn = QPushButton("▲ Trigger Test Bug")
         self._ah_trigger_bug_btn.clicked.connect(self._handle_ah_trigger_test_bug)
         test_row.addWidget(self._ah_trigger_bug_btn)
 
-        self._ah_fix_bug_btn = QPushButton("🛠️ Fix Captured Bug")
+        self._ah_fix_bug_btn = QPushButton("⚙ Fix Captured Bug")
         self._ah_fix_bug_btn.clicked.connect(self._handle_ah_fix_captured_bug)
         test_row.addWidget(self._ah_fix_bug_btn)
         ah_lay.addLayout(test_row)
@@ -13145,7 +13263,7 @@ class SystemConnectivityPage(QWidget):
         )
         tools_row.addWidget(self._ptt_toggle)
 
-        mem_btn = QPushButton("🧠 Inspect Memory")
+        mem_btn = QPushButton("◆ Inspect Memory")
         mem_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         mem_btn.clicked.connect(self._open_memory_inspector)
         # Barge-in: interrupt Helios-Ai by speaking over it. Persisted to
@@ -13203,7 +13321,7 @@ class SystemConnectivityPage(QWidget):
             from memory import config_manager
             val = "" if name == "Default System Microphone" else name
             config_manager.set_input_device(val)
-            self._audio_status_lbl.setText(f"✅ Input device set to: {name}")
+            self._audio_status_lbl.setText(f"✓ Input device set to: {name}")
         except Exception as e:
             self._audio_status_lbl.setText(f"Error setting input: {e}")
 
@@ -13212,7 +13330,7 @@ class SystemConnectivityPage(QWidget):
             from memory import config_manager
             val = "" if name == "Default System Speaker" else name
             config_manager.set_output_device(val)
-            self._audio_status_lbl.setText(f"✅ Output device set to: {name}")
+            self._audio_status_lbl.setText(f"✓ Output device set to: {name}")
         except Exception as e:
             self._audio_status_lbl.setText(f"Error setting output: {e}")
 
@@ -13222,7 +13340,7 @@ class SystemConnectivityPage(QWidget):
             settings["barge_in_enabled"] = bool(checked)
             self._save_app_settings(settings)
             self._audio_status_lbl.setText(
-                f"✅ Barge-In {'enabled — speak over Helios-Ai to interrupt' if checked else 'disabled'}")
+                f"✓ Barge-In {'enabled — speak over Helios-Ai to interrupt' if checked else 'disabled'}")
         except Exception as e:
             self._audio_status_lbl.setText(f"Error toggling Barge-In: {e}")
 
@@ -13240,7 +13358,7 @@ class SystemConnectivityPage(QWidget):
         try:
             from memory import config_manager
             config_manager.set_push_to_talk_enabled(checked)
-            self._audio_status_lbl.setText(f"✅ Push-to-Talk {'enabled (Hold Ctrl+Space)' if checked else 'disabled'}")
+            self._audio_status_lbl.setText(f"✓ Push-to-Talk {'enabled (Hold Ctrl+Space)' if checked else 'disabled'}")
         except Exception as e:
             self._audio_status_lbl.setText(f"Error toggling PTT: {e}")
 
@@ -13425,7 +13543,7 @@ class SystemConnectivityPage(QWidget):
             s = self._collect_voice_settings()
             config_manager.save_settings(s.to_app_settings())
             self._voice_status_lbl.setText(
-                f"✅ Voice settings saved (provider: {s.provider}).")
+                f"✓ Voice settings saved (provider: {s.provider}).")
         except Exception as e:
             self._voice_status_lbl.setText(f"Error saving voice settings: {e}")
 
@@ -13442,7 +13560,7 @@ class SystemConnectivityPage(QWidget):
             self._el_key_input.setPlaceholderText(
                 "Key saved — paste a new one to replace it")
             self._voice_status_lbl.setText(
-                "✅ ElevenLabs API key saved. Use Refresh voices to verify it.")
+                "✓ ElevenLabs API key saved. Use Refresh voices to verify it.")
         except Exception as e:
             self._voice_status_lbl.setText(f"Error saving API key: {e}")
 
@@ -13459,7 +13577,7 @@ class SystemConnectivityPage(QWidget):
             self._el_sliders[key].setValue(round(value * 100))
         self._save_voice_settings()
         self._voice_status_lbl.setText(
-            f"✅ Persona preset applied: {preset.label} "
+            f"✓ Persona preset applied: {preset.label} "
             "(prompt and sliders updated; edit the prompt freely).")
 
     def _on_voice_status(self, msg: str):
@@ -13481,10 +13599,10 @@ class SystemConnectivityPage(QWidget):
                     models = []
                 self._voice_bridge.voices.emit(voices, models)
                 self._voice_bridge.status.emit(
-                    f"✅ Loaded {len(voices)} ElevenLabs voice(s). "
+                    f"✓ Loaded {len(voices)} ElevenLabs voice(s). "
                     "Pick one, then Test voice.")
             except Exception as e:
-                self._voice_bridge.status.emit(f"⚠️ {e}")
+                self._voice_bridge.status.emit(f"△ {e}")
 
         threading.Thread(target=_work, daemon=True,
                          name="helios-ai-el-voices").start()
@@ -13534,20 +13652,20 @@ class SystemConnectivityPage(QWidget):
                     "you selected.", s,
                     fallback_fn=_speak_edge_native,
                     notice_fn=lambda msg: self._voice_bridge.status.emit(
-                        f"⚠️ {msg}"),
+                        f"△ {msg}"),
                     fallback_name="system voice")
                 if result["ok"] and not result["fallback_used"]:
                     self._voice_bridge.status.emit(
-                        "✅ ElevenLabs test voice played.")
+                        "✓ ElevenLabs test voice played.")
                 elif result["fallback_used"]:
                     self._voice_bridge.status.emit(
-                        "⚠️ ElevenLabs failed; you heard the system voice "
+                        "△ ElevenLabs failed; you heard the system voice "
                         "instead. See the notice above.")
                 else:
                     self._voice_bridge.status.emit(
-                        "⚠️ Test voice did not play. See the notice above.")
+                        "△ Test voice did not play. See the notice above.")
             except Exception as e:
-                self._voice_bridge.status.emit(f"⚠️ Test voice failed: {e}")
+                self._voice_bridge.status.emit(f"△ Test voice failed: {e}")
 
         threading.Thread(target=_work, daemon=True,
                          name="helios-ai-el-test").start()
@@ -13598,7 +13716,7 @@ class SystemConnectivityPage(QWidget):
             is_browser_auth = bool(d.get("instagram_browser_authenticated") and d.get("instagram_sessionid"))
             if is_browser_auth:
                 name_str = f" (@{username})" if username else ""
-                self._ig_status_lbl.setText(f"Status: 🟢 Connected via Browser / Session{name_str}")
+                self._ig_status_lbl.setText(f"Status: ● Connected via Browser / Session{name_str}")
                 self._ig_status_lbl.setStyleSheet("color: #00ffcc; font-size: 11px; font-weight: bold; margin-bottom: 4px;")
                 return
 
@@ -13609,11 +13727,11 @@ class SystemConnectivityPage(QWidget):
                     break
 
             if username and has_session:
-                self._ig_status_lbl.setText(f"Status: 🟢 Connected (@{username})")
+                self._ig_status_lbl.setText(f"Status: ● Connected (@{username})")
                 self._ig_status_lbl.setStyleSheet("color: #00ffcc; font-size: 11px; font-weight: bold; margin-bottom: 4px;")
                 return
 
-            self._ig_status_lbl.setText("Status: ⚪ Not Connected — Click 'Connect via Browser' or 'Cookie'")
+            self._ig_status_lbl.setText("Status: ○ Not Connected — Click 'Connect via Browser' or 'Cookie'")
             self._ig_status_lbl.setStyleSheet(f"color: {C.PRI}; font-size: 11px; font-weight: bold; margin-bottom: 4px;")
         except Exception:
             pass
@@ -13782,7 +13900,7 @@ class SystemConnectivityPage(QWidget):
 
     def _ig_browser_success(self, detected_username):
         self._ig_browser_btn.setEnabled(True)
-        self._ig_browser_btn.setText("🌐 Connect via Browser (Recommended)")
+        self._ig_browser_btn.setText("◐ Connect via Browser (Recommended)")
         if detected_username:
             self._ig_username.setText(detected_username)
         self._update_ig_status()
@@ -13792,7 +13910,7 @@ class SystemConnectivityPage(QWidget):
 
     def _ig_browser_error(self, err_msg):
         self._ig_browser_btn.setEnabled(True)
-        self._ig_browser_btn.setText("🌐 Connect via Browser (Recommended)")
+        self._ig_browser_btn.setText("◐ Connect via Browser (Recommended)")
         self._update_ig_status()
         from PyQt6.QtWidgets import QMessageBox
         QMessageBox.warning(self, "Browser Login", f"Browser connection was not completed: {err_msg}")
@@ -14169,13 +14287,13 @@ class SystemConnectivityPage(QWidget):
             has_sec = bool(cfg.get("clientSecret"))
             has_token = bool(cfg.get("refreshToken"))
             if has_id and has_sec and has_token:
-                self._spotify_status_lbl.setText("Status: 🟢 Connected & Authorized (Ready)")
+                self._spotify_status_lbl.setText("Status: ● Connected & Authorized (Ready)")
                 self._spotify_status_lbl.setStyleSheet("color: #00ffcc; font-size: 11px; font-weight: bold; margin-bottom: 4px;")
             elif has_id and has_sec:
-                self._spotify_status_lbl.setText("Status: 🟡 Credentials Saved — Click 'Authenticate in Browser'")
+                self._spotify_status_lbl.setText("Status: ● Credentials Saved — Click 'Authenticate in Browser'")
                 self._spotify_status_lbl.setStyleSheet(f"color: {C.ACC}; font-size: 11px; font-weight: bold; margin-bottom: 4px;")
             else:
-                self._spotify_status_lbl.setText("Status: ⚪ Not Configured — Enter credentials below")
+                self._spotify_status_lbl.setText("Status: ○ Not Configured — Enter credentials below")
                 self._spotify_status_lbl.setStyleSheet(f"color: {C.TEXT_DIM}; font-size: 11px; font-weight: bold; margin-bottom: 4px;")
         except Exception:
             pass
@@ -14195,7 +14313,7 @@ class SystemConnectivityPage(QWidget):
             clipboard = QApplication.clipboard()
             clipboard.setText("http://127.0.0.1:8888/callback")
             if hasattr(self, "_spotify_status_lbl"):
-                self._spotify_status_lbl.setText("Status: 📋 Redirect URI copied to clipboard!")
+                self._spotify_status_lbl.setText("Status: ▣ Redirect URI copied to clipboard!")
                 self._spotify_status_lbl.setStyleSheet("color: #00e5ff; font-size: 11px; font-weight: bold; margin-bottom: 4px;")
                 QTimer.singleShot(2500, self._update_spotify_status)
         except Exception:
@@ -14235,7 +14353,7 @@ class SystemConnectivityPage(QWidget):
             QMessageBox.warning(self, "Configuration Required", "Please enter your Spotify Client ID and Client Secret before authenticating.")
             return
 
-        self._spotify_status_lbl.setText("Status: 🌐 Opening browser for Spotify authorization...")
+        self._spotify_status_lbl.setText("Status: ◐ Opening browser for Spotify authorization...")
         self._spotify_status_lbl.setStyleSheet(f"color: {C.ACC}; font-size: 11px; font-weight: bold; margin-bottom: 4px;")
         self._spotify_auth_btn.setEnabled(False)
         self._spotify_auth_btn.setText("Authenticating...")
@@ -14257,7 +14375,7 @@ class SystemConnectivityPage(QWidget):
             "1. Log in to Spotify in the browser window.\n"
             "2. Click 'Agree' to grant playback permissions.\n"
             "3. Once redirected to callback, Helios-Ai will automatically detect authorization!\n\n"
-            "⚠️ Important: In developer.spotify.com/dashboard -> Your App -> Settings -> ensure 'http://127.0.0.1:8888/callback' is added to Redirect URIs."
+            "△ Important: In developer.spotify.com/dashboard -> Your App -> Settings -> ensure 'http://127.0.0.1:8888/callback' is added to Redirect URIs."
         )
 
     def _poll_spotify_auth_status(self):
@@ -14269,7 +14387,7 @@ class SystemConnectivityPage(QWidget):
                 self._spotify_auth_timer.stop()
             if hasattr(self, "_spotify_auth_btn"):
                 self._spotify_auth_btn.setEnabled(True)
-                self._spotify_auth_btn.setText("🔗 Authenticate in Browser")
+                self._spotify_auth_btn.setText("↗ Authenticate in Browser")
             self._update_spotify_status()
             from PyQt6.QtWidgets import QMessageBox
             QMessageBox.information(self, "Spotify Connected", "Spotify MCP Server has been successfully authorized and connected!")
@@ -14279,7 +14397,7 @@ class SystemConnectivityPage(QWidget):
                 self._spotify_auth_timer.stop()
             if hasattr(self, "_spotify_auth_btn"):
                 self._spotify_auth_btn.setEnabled(True)
-                self._spotify_auth_btn.setText("🔗 Authenticate in Browser")
+                self._spotify_auth_btn.setText("↗ Authenticate in Browser")
             self._update_spotify_status()
 
     def _handle_spotify_test(self):
@@ -14440,7 +14558,7 @@ class SystemConnectivityPage(QWidget):
             from core.learned_rules import LearnedRulesEngine
             res = LearnedRulesEngine.add_rule(txt, origin="ui_settings")
             msg = res.get("message", "Rule saved.")
-            self._ah_output_lbl.setText(f"✅ {msg}")
+            self._ah_output_lbl.setText(f"✓ {msg}")
             self._ah_rule_input.clear()
             self._refresh_auto_heal_status()
         except Exception as e:
@@ -14450,14 +14568,14 @@ class SystemConnectivityPage(QWidget):
         try:
             from actions.test_action import test_action
             res = test_action({})
-            self._ah_output_lbl.setText(f"✅ Test action executed cleanly with no errors: {res}\nThe code is already healthy!")
+            self._ah_output_lbl.setText(f"✓ Test action executed cleanly with no errors: {res}\nThe code is already healthy!")
         except Exception as e:
             import traceback
             from actions.auto_heal_engine import AutoHealEngine
             tb = traceback.format_exc()
             AutoHealEngine.record_last_error(tb)
             self._ah_output_lbl.setText(
-                f"❌ Simulated bug triggered in test_action.py: {type(e).__name__}: {e}\n"
+                f"✕ Simulated bug triggered in test_action.py: {type(e).__name__}: {e}\n"
                 f"Traceback captured in AutoHealEngine! Click 'Fix Captured Bug' or say 'Helios-Ai, fix that bug'."
             )
 
@@ -14468,7 +14586,7 @@ class SystemConnectivityPage(QWidget):
         try:
             from actions.auto_heal_engine import auto_heal
             res = auto_heal({"action": "heal"})
-            self._ah_output_lbl.setText(f"🛠️ Result:\n{res}")
+            self._ah_output_lbl.setText(f"⚙ Result:\n{res}")
             self._refresh_auto_heal_status()
         except Exception as e:
             self._ah_output_lbl.setText(f"Error repairing bug: {e}")
@@ -14486,7 +14604,7 @@ class SystemConnectivityPage(QWidget):
                     settings = json.load(f)
         except Exception:
             pass
-        old_theme = settings.get("app_theme", "Gold")
+        old_theme = settings.get("app_theme", "Cyan")
         if new_theme.lower() == old_theme.lower():
             return
         settings["app_theme"] = new_theme
@@ -14513,7 +14631,7 @@ class SystemConnectivityPage(QWidget):
     def _build_status_box(self):
         box = self._card("System Status", "")
         lay = box.layout()
-        self._sys_online = QLabel("≡ƒƒó System Online")
+        self._sys_online = QLabel("● System Online")
         self._sys_online.setStyleSheet("color: #35ff75; font-weight: 700;")
         self._sys_note = QLabel("All systems are operational.")
         self._sys_note.setStyleSheet(f"color: {C.TEXT_MED};")
@@ -14551,12 +14669,12 @@ class SystemConnectivityPage(QWidget):
 
     def _build_security_tip(self):
         box = QFrame()
-        box.setStyleSheet("QFrame { background: rgba(24, 18, 8, 0.85); border: 1px solid rgba(255, 191, 0, 0.22); border-radius: 14px; }")
+        box.setStyleSheet(_SS_SECURITY_TIP)
         lay = QVBoxLayout(box)
         lay.setContentsMargins(16, 14, 16, 14)
         lay.setSpacing(8)
         title = QLabel("Security Tip")
-        title.setStyleSheet("color: #ffbf00; font-weight: 700;")
+        title.setStyleSheet(_SS_SECURITY_TIP_TITLE)
         body = QLabel('"Never share your API keys with anyone."')
         body.setWordWrap(True)
         body.setStyleSheet(f"color: {C.TEXT_MED};")
@@ -14734,7 +14852,7 @@ class SystemConnectivityPage(QWidget):
                 self._local_ai_widget.setVisible(True)
             if hasattr(self, "_sys_provider"):
                 self._sys_provider.setText("Local")
-            msg = "🔒 SYSTEM: Air-Gapped Offline Mode ENGAGED. All operations running 100% locally."
+            msg = "■ SYSTEM: Air-Gapped Offline Mode ENGAGED. All operations running 100% locally."
         else:
             self._set_setting("default_ai_provider", "Gemini")
             if hasattr(self, "_default_provider"):
@@ -14745,7 +14863,7 @@ class SystemConnectivityPage(QWidget):
                 self._local_ai_widget.setVisible(False)
             if hasattr(self, "_sys_provider"):
                 self._sys_provider.setText("Gemini")
-            msg = "🌐 SYSTEM: Offline Mode DISENGAGED. Cloud connectivity restored."
+            msg = "◐ SYSTEM: Offline Mode DISENGAGED. Cloud connectivity restored."
         if self._ctrl() and hasattr(self._ctrl(), "write_log"):
             self._ctrl().write_log(msg)
 
@@ -15102,7 +15220,7 @@ class SmartDevicesSection(QFrame):
         )
         header.addWidget(self._count_chip)
 
-        self._refresh_btn = QPushButton("Γå╗")
+        self._refresh_btn = QPushButton("↻")
         self._refresh_btn.setFixedSize(32, 32)
         self._refresh_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._refresh_btn.setStyleSheet(f"""
@@ -15140,7 +15258,7 @@ class SmartDevicesSection(QFrame):
         root.addLayout(header)
 
         self._empty_card = QWidget()
-        self._empty_card.setStyleSheet("background: transparent;")
+        self._empty_card.setStyleSheet(_SS_TRANSPARENT)
         empty_lay = QVBoxLayout(self._empty_card)
         empty_lay.setContentsMargins(6, 4, 6, 4)
         empty_lay.setSpacing(6)
@@ -15178,25 +15296,25 @@ class SmartDevicesSection(QFrame):
         self._scroll = QScrollArea()
         self._scroll.setWidgetResizable(True)
         self._scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self._scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        self._scroll.setStyleSheet(_SS_SCROLL_TRANSPARENT)
         self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self._scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
 
         self._grid_page = QWidget()
-        self._grid_page.setStyleSheet("background: transparent;")
+        self._grid_page.setStyleSheet(_SS_TRANSPARENT)
         self._grid_layout = QGridLayout(self._grid_page)
         self._grid_layout.setContentsMargins(0, 0, 0, 0)
         self._grid_layout.setHorizontalSpacing(12)
         self._grid_layout.setVerticalSpacing(12)
 
         self._row_page = QWidget()
-        self._row_page.setStyleSheet("background: transparent;")
+        self._row_page.setStyleSheet(_SS_TRANSPARENT)
         self._row_layout = QHBoxLayout(self._row_page)
         self._row_layout.setContentsMargins(0, 0, 0, 0)
         self._row_layout.setSpacing(12)
 
         self._cards_stack = QStackedWidget()
-        self._cards_stack.setStyleSheet("background: transparent; border: none;")
+        self._cards_stack.setStyleSheet(_SS_TRANSPARENT_BORDERLESS)
         self._cards_stack.addWidget(self._grid_page)
         self._cards_stack.addWidget(self._row_page)
         self._scroll.setWidget(self._cards_stack)
@@ -15609,7 +15727,7 @@ class _ConnectDeviceCard(QFrame):
 
         platform = str(device.get("platform", "UNKNOWN")).upper()
         status = "ONLINE" if bool(device.get("online")) else "OFFLINE"
-        self._status_label = QLabel(f"{platform} ΓÇó {status}")
+        self._status_label = QLabel(f"{platform} • {status}")
         self._status_label.setFont(QFont("Segoe UI", 8))
         self._status_label.setStyleSheet("color: rgba(255,255,255,0.55);")
         layout.addWidget(self._status_label)
@@ -15754,7 +15872,7 @@ class HeliosAiConnectDevicesPage(QFrame):
         status_wrap.setSpacing(4)
         top_row = QHBoxLayout()
         top_row.setSpacing(8)
-        self._gateway_pill = QLabel("ΓùÅ Gateway Online")
+        self._gateway_pill = QLabel("● Gateway Online")
         self._gateway_pill.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
         self._gateway_pill.setStyleSheet("color: #35ff75; background: rgba(53,255,117,0.06); border: 1px solid rgba(53,255,117,0.16); border-radius: 12px; padding: 5px 10px;")
         top_row.addWidget(self._gateway_pill)
@@ -15788,7 +15906,7 @@ class HeliosAiConnectDevicesPage(QFrame):
         root.addLayout(header)
 
         self._main_stack = QStackedWidget()
-        self._main_stack.setStyleSheet("background: transparent;")
+        self._main_stack.setStyleSheet(_SS_TRANSPARENT)
         
         # ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
         # PAGE 0 ΓÇö OVERVIEW (GRID / EMPTY)
@@ -15812,7 +15930,7 @@ class HeliosAiConnectDevicesPage(QFrame):
         self._scroll = QScrollArea()
         self._scroll.setWidgetResizable(True)
         self._scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self._scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        self._scroll.setStyleSheet(_SS_SCROLL_TRANSPARENT)
         self._grid_host = QWidget()
         self._grid = QGridLayout(self._grid_host)
         self._grid.setContentsMargins(0, 0, 0, 0)
@@ -15863,7 +15981,7 @@ class HeliosAiConnectDevicesPage(QFrame):
         det_lay.setContentsMargins(0, 10, 0, 0)
         det_lay.setSpacing(16)
         
-        back_btn = QPushButton("ΓåÉ Back to Devices")
+        back_btn = QPushButton("← Back to Devices")
         back_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         back_btn.setFixedSize(140, 32)
         back_btn.setFont(QFont("Segoe UI", 9))
@@ -15897,7 +16015,7 @@ class HeliosAiConnectDevicesPage(QFrame):
         
         self._detail_scroll = QScrollArea()
         self._detail_scroll.setWidgetResizable(True)
-        self._detail_scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        self._detail_scroll.setStyleSheet(_SS_SCROLL_TRANSPARENT)
         self._detail_content = QWidget()
         self._detail_content_lay = QVBoxLayout(self._detail_content)
         self._detail_content_lay.setContentsMargins(0, 10, 0, 10)
@@ -15988,7 +16106,7 @@ class HeliosAiConnectDevicesPage(QFrame):
         add_lay = QVBoxLayout(self._add_device_page)
         add_lay.setContentsMargins(0, 10, 0, 0)
         
-        add_back_btn = QPushButton("ΓåÉ Cancel")
+        add_back_btn = QPushButton("← Cancel")
         add_back_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         add_back_btn.setFixedSize(140, 32)
         add_back_btn.setFont(QFont("Segoe UI", 9))
@@ -16856,7 +16974,7 @@ class HeliosAiUI:
         }.get(category, "Clipboard item copied")
         self._workspace_sidebar.record_chat_event({
             "role": "system",
-            "text": f"💡 {label}",
+            "text": f"◆ {label}",
             "source": "clipboard",
         })
 

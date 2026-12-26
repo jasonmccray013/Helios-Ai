@@ -81,7 +81,7 @@ def test_code_block_widget_creation(qapp):
     assert widget._lang == "PYTHON"
     assert widget._raw_code == code_sample
     assert widget._code_edit.toPlainText() == code_sample
-    assert widget._copy_btn.text() == "📋 Copy"
+    assert widget._copy_btn.text() == "▣ Copy"
 
     # Test copy execution
     widget._copy_code()

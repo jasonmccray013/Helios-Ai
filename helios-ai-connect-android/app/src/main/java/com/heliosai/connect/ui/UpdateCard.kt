@@ -67,7 +67,7 @@ fun UpdateCard() {
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = Color.Black.copy(alpha = 0.55f),
-            contentColor = Color.White,
+            contentColor = MaterialTheme.colorScheme.onSurface,
         ),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
     ) {
@@ -105,14 +105,18 @@ fun UpdateCard() {
                 UpdateUiState.Checking -> {
                     Text("Checking GitHub Releases…")
                     Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                    )
                 }
 
                 is UpdateUiState.UpToDate -> {
                     Text(s.message, color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.height(12.dp))
                     OutlinedButton(onClick = { state = UpdateUiState.Idle }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Check Again", color = Color.White)
+                        Text("Check Again")
                     }
                 }
 
@@ -151,9 +155,15 @@ fun UpdateCard() {
                         LinearProgressIndicator(
                             progress = { s.percent / 100f },
                             modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
                         )
                     } else {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                        )
                     }
                 }
 
@@ -171,7 +181,7 @@ fun UpdateCard() {
                     OutlinedButton(
                         onClick = { install(s.apkFile, s.release) },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("I've Allowed It — Install", color = Color.White) }
+                    ) { Text("I've Allowed It — Install") }
                 }
 
                 is UpdateUiState.ReadyToInstall -> {
@@ -183,14 +193,14 @@ fun UpdateCard() {
                     OutlinedButton(
                         onClick = { install(s.apkFile, s.release) },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Open Installer Again", color = Color.White) }
+                    ) { Text("Open Installer Again") }
                 }
 
                 is UpdateUiState.Failed -> {
                     Text(s.message, color = MaterialTheme.colorScheme.error)
                     Spacer(Modifier.height(12.dp))
                     OutlinedButton(onClick = { state = UpdateUiState.Idle }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Try Again", color = Color.White)
+                        Text("Try Again")
                     }
                 }
             }

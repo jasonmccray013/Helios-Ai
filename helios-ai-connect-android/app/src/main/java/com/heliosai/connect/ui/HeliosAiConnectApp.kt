@@ -79,7 +79,9 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Circle
 import androidx.compose.material.icons.filled.Send
+import com.heliosai.connect.ui.theme.HeliosStateColors
 
 
 
@@ -338,7 +340,8 @@ fun GlassCard(content: @Composable () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
         colors = CardDefaults.cardColors(
-            containerColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f)
+            containerColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f),
+            contentColor = MaterialTheme.colorScheme.onSurface,
         ),
         shape = RoundedCornerShape(24.dp),
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f))
@@ -353,7 +356,7 @@ fun GlassCard(content: @Composable () -> Unit) {
 fun WelcomeScreen(onNext: () -> Unit) {
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Text("HELIOS-AI", style = MaterialTheme.typography.displayLarge, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary)
-        Text("CONNECT", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Light, color = androidx.compose.ui.graphics.Color.White)
+        Text("CONNECT", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Light, color = MaterialTheme.colorScheme.secondary)
         Spacer(modifier = Modifier.height(60.dp))
         GlassCard {
             Text("Welcome to the neural bridge.", style = MaterialTheme.typography.bodyLarge, color = androidx.compose.ui.graphics.Color.White)
@@ -402,7 +405,7 @@ fun ConnectChoiceScreen(
                 Text(msg, color = androidx.compose.ui.graphics.Color.White, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
             Spacer(modifier = Modifier.height(12.dp))
-            TextButton(onClick = onEnterIp) { Text("Enter IP Manually", color = androidx.compose.ui.graphics.Color.White) }
+            TextButton(onClick = onEnterIp) { Text("Enter IP Manually") }
         }
     }
 }
@@ -564,18 +567,36 @@ private fun ConnectedScreen(
     Column(
         modifier = Modifier.fillMaxSize().padding(24.dp).background(androidx.compose.ui.graphics.Color.Transparent).verticalScroll(rememberScrollState()),
     ) {
-        Text("HELIOS-AI CONNECT", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black, color = androidx.compose.ui.graphics.Color.White)
+        Text("HELIOS-AI CONNECT", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.secondary)
         Spacer(Modifier.height(8.dp))
-        Text("● Connected", color = MaterialTheme.colorScheme.primary)
+        val (stateLabel, stateColor) = when (state) {
+            ConnectionState.CONNECTED -> "Connected" to HeliosStateColors.Executing
+            ConnectionState.CONNECTING -> "Connecting" to HeliosStateColors.Listening
+            ConnectionState.RECONNECTING -> "Reconnecting" to HeliosStateColors.Thinking
+            ConnectionState.DISCONNECTED -> "Disconnected" to HeliosStateColors.Muted
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Default.Circle,
+                contentDescription = null,
+                tint = stateColor,
+                modifier = Modifier.size(12.dp),
+            )
+            Spacer(Modifier.size(8.dp))
+            Text(stateLabel, color = stateColor, fontWeight = FontWeight.Bold)
+        }
         Spacer(Modifier.height(20.dp))
         Card(colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f), contentColor = androidx.compose.ui.graphics.Color.White), border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f))) {
             Column(Modifier.padding(16.dp)) {
                 Text(gateway?.name ?: "Helios-Ai PC", fontWeight = FontWeight.Bold)
-                Text(credential.deviceName)
-                Text("Battery status is reported by the agent.")
-                Text("Network: Wi-Fi")
+                Text("PC: ${gateway?.host ?: credential.gatewayHost.ifBlank { "unknown" }}:${gateway?.port ?: credential.gatewayPort}")
+                Text("This device: ${credential.deviceName.ifBlank { "unknown" }}")
+                Text(
+                    "Paired: " + credential.pairedAt.substringBefore('T')
+                        .ifBlank { "unknown" }
+                )
                 Text("State: $state")
-                Text(status)
+                Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -621,10 +642,10 @@ private fun ConnectedScreen(
             modifier = Modifier.fillMaxWidth(),
             colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
                 containerColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f),
-                contentColor = androidx.compose.ui.graphics.Color.White
+                contentColor = MaterialTheme.colorScheme.primary
             )
         ) {
-            Text("Permissions", color = androidx.compose.ui.graphics.Color.White)
+            Text("Permissions")
         }
         Spacer(Modifier.height(20.dp))
         Text("Recent Logs", fontWeight = FontWeight.Bold)
@@ -644,14 +665,26 @@ private fun ManualConnectDialog(
     onDismiss: () -> Unit,
     onConnect: () -> Unit,
 ) {
+    val fieldColors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = MaterialTheme.colorScheme.primary,
+        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+        focusedLabelColor = MaterialTheme.colorScheme.primary,
+        unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        cursorColor = MaterialTheme.colorScheme.primary,
+        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+        unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+    )
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.secondary,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
         title = { Text("Enter IP") },
         text = {
             Column {
-                OutlinedTextField(value = host, onValueChange = onHostChange, label = { Text("Host") }, singleLine = true)
+                OutlinedTextField(value = host, onValueChange = onHostChange, label = { Text("Host") }, singleLine = true, colors = fieldColors)
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(value = port, onValueChange = onPortChange, label = { Text("Port") }, singleLine = true)
+                OutlinedTextField(value = port, onValueChange = onPortChange, label = { Text("Port") }, singleLine = true, colors = fieldColors)
             }
         },
         confirmButton = { TextButton(onClick = onConnect) { Text("Connect") } },
