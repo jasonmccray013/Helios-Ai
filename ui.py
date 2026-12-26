@@ -322,7 +322,7 @@ class BackgroundWidget(QWidget):
                 st = (state or "IDLE").strip().replace("'", "\\'")
                 page = self._web_view.page()
                 if page:
-                    page.runJavaScript(f"if(window.setHelios-AiState) window.setHelios-AiState('{st}');")
+                    page.runJavaScript(f"if(window.setHeliosAiState) window.setHeliosAiState('{st}');")
             except Exception:
                 pass
 
