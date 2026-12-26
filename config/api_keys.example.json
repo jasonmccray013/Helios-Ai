@@ -8,5 +8,6 @@
     "instagram_password": "",
     "instagram_sessionid": "",
     "instagram_user_id": "",
-    "instagram_browser_authenticated": false
+    "instagram_browser_authenticated": false,
+    "elevenlabs_api_key": ""
 }

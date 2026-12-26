@@ -34,7 +34,7 @@ if platform.system() == "Windows":
     import winreg
 
 from PyQt6.QtCore import (
-    QEasingCurve, QEvent, QPoint, QPointF, QRectF, QSize, Qt,
+    QEasingCurve, QEvent, QObject, QPoint, QPointF, QRectF, QSize, Qt,
     QTimer, QUrl, QPropertyAnimation, pyqtSignal, QCoreApplication,
 )
 from PyQt6.QtGui import (
@@ -1492,7 +1492,29 @@ def _default_app_settings() -> dict:
         "attention_call_prompts": True,
         "developer_mode_enabled": False,
         "developer_mode_workspace": "",
+        "barge_in_enabled": True,
+        "barge_in_sensitivity": 0.5,
+        # Voice / TTS provider (see core/elevenlabs_tts.py). No API key here:
+        # it lives in api_keys.json ("elevenlabs_api_key") or ELEVENLABS_API_KEY.
+        "tts_provider": "gemini",
+        "elevenlabs_voice_id": "",
+        "elevenlabs_voice_name": "",
+        "elevenlabs_model_id": "eleven_flash_v2_5",
+        "elevenlabs_stability": 0.5,
+        "elevenlabs_similarity_boost": 0.75,
+        "elevenlabs_style": 0.0,
+        "elevenlabs_use_speaker_boost": True,
+        "elevenlabs_optimize_streaming_latency": 3,
+        "tts_persona_preset": "none",
+        "tts_persona_prompt": "",
+        "tts_fallback_enabled": True,
     }
+
+
+class _VoiceSettingsBridge(QObject):
+    """Marshals ElevenLabs worker-thread results back to the GUI thread."""
+    status = pyqtSignal(str)
+    voices = pyqtSignal(object, object)  # (voices list, models list)
 
 
 def _default_discord_settings() -> dict:
@@ -3339,6 +3361,10 @@ class ExecutionTraceCard(QFrame):
         self._error.setWordWrap(True)
         self._error.setStyleSheet("color: #ff6b63;")
         self._layout.addWidget(self._error)
+        self._verification = QLabel()
+        self._verification.setTextFormat(Qt.TextFormat.PlainText)
+        self._verification.setWordWrap(True)
+        self._layout.addWidget(self._verification)
         self._details = QTextEdit()
         self._details.setReadOnly(True)
         self._details.setMaximumHeight(150)
@@ -3352,14 +3378,33 @@ class ExecutionTraceCard(QFrame):
         model = build_step_model(event)
         latency = f" [{model['latency_ms']}ms]" if model["latency_ms"] is not None else ""
         colors = {"RUNNING": "#facc15", "COMPLETED": "#22c55e", "FAILED": "#ff3b30"}
+        verification = model.get("verification") or {}
+        v_status = verification.get("status")
+        # Unverified is its own outcome: amber, never the green of a
+        # confirmed completion and never the red of a failure.
+        v_colors = {"verified": "#22c55e", "unverified": "#f59e0b",
+                    "failed": "#ff3b30", "not_applicable": "#8b93a3"}
+        badge = ""
+        if v_status in ("verified", "unverified", "failed"):
+            badge = (f"  ·  <span style='color:{v_colors[v_status]}'>"
+                     f"{v_status.upper()}</span>")
         self._summary.setText(
-            f"{html_lib.escape(model['name'])}  ·  <span style='color:{colors[model['status']]}'>{model['status']}</span>{latency}"
+            f"{html_lib.escape(model['name'])}  ·  <span style='color:{colors[model['status']]}'>{model['status']}</span>{badge}{latency}"
         )
         self._error.setText(str(model["error"] or "") if model["status"] == "FAILED" else "")
+        if v_status in ("verified", "unverified", "failed") and verification.get("detail"):
+            self._verification.setStyleSheet(f"color: {v_colors[v_status]};")
+            self._verification.setText(
+                f"{v_status.capitalize()}: {verification['detail']}")
+            self._verification.show()
+        else:
+            self._verification.setText("")
+            self._verification.hide()
         self._details.setPlainText(json.dumps({
             "parameters": model["parameters"],
             "result": model["result"],
             "error": model["error"],
+            "verification": model.get("verification"),
         }, ensure_ascii=False, indent=2, default=str))
         if model["status"] != "RUNNING":
             self._inspect.setChecked(False)
@@ -13103,6 +13148,19 @@ class SystemConnectivityPage(QWidget):
         mem_btn = QPushButton("🧠 Inspect Memory")
         mem_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         mem_btn.clicked.connect(self._open_memory_inspector)
+        # Barge-in: interrupt Helios-Ai by speaking over it. Persisted to
+        # app_settings.json; main.py / live_voice_engine.py re-read it
+        # (throttled) so changes apply without a restart.
+        try:
+            _barge = self._load_app_settings()
+        except Exception:
+            _barge = {}
+        self._barge_toggle = self._mk_toggle(
+            "Barge-In (interrupt by speaking)",
+            bool(_barge.get("barge_in_enabled", True)),
+            self._on_barge_in_toggled,
+        )
+        tools_row.addWidget(self._barge_toggle)
         tools_row.addWidget(mem_btn)
 
         undo_btn = QPushButton("↺ Rollback (Undo)")
@@ -13111,11 +13169,30 @@ class SystemConnectivityPage(QWidget):
         tools_row.addWidget(undo_btn)
         alay.addLayout(tools_row)
 
+        barge_row = QHBoxLayout()
+        barge_lbl = QLabel("Barge-In Sensitivity")
+        barge_lbl.setStyleSheet(f"color: {C.WHITE}; min-width: 130px;")
+        barge_row.addWidget(barge_lbl)
+        self._barge_sens_slider = QSlider(Qt.Orientation.Horizontal)
+        self._barge_sens_slider.setRange(0, 100)
+        try:
+            _sens = float(_barge.get("barge_in_sensitivity", 0.5))
+        except Exception:
+            _sens = 0.5
+        self._barge_sens_slider.setValue(int(max(0.0, min(1.0, _sens)) * 100))
+        self._barge_sens_slider.valueChanged.connect(self._on_barge_sensitivity_changed)
+        barge_row.addWidget(self._barge_sens_slider, 1)
+        self._barge_sens_val = QLabel(f"{self._barge_sens_slider.value()}%")
+        self._barge_sens_val.setStyleSheet(f"color: {C.TEXT_MED}; font-size: 11px;")
+        barge_row.addWidget(self._barge_sens_val)
+        alay.addLayout(barge_row)
+
         self._audio_status_lbl = QLabel("Hardware audio deduplication, echo guard and undo stack active.")
         self._audio_status_lbl.setStyleSheet(f"color: {C.TEXT_MED}; font-size: 11px;")
         alay.addWidget(self._audio_status_lbl)
 
         lay.addWidget(audio_card)
+        lay.addWidget(self._build_voice_card())
 
         lay.addStretch(1)
         return col
@@ -13139,6 +13216,26 @@ class SystemConnectivityPage(QWidget):
         except Exception as e:
             self._audio_status_lbl.setText(f"Error setting output: {e}")
 
+    def _on_barge_in_toggled(self, checked: bool):
+        try:
+            settings = self._load_app_settings()
+            settings["barge_in_enabled"] = bool(checked)
+            self._save_app_settings(settings)
+            self._audio_status_lbl.setText(
+                f"✅ Barge-In {'enabled — speak over Helios-Ai to interrupt' if checked else 'disabled'}")
+        except Exception as e:
+            self._audio_status_lbl.setText(f"Error toggling Barge-In: {e}")
+
+    def _on_barge_sensitivity_changed(self, val: int):
+        try:
+            if hasattr(self, "_barge_sens_val"):
+                self._barge_sens_val.setText(f"{val}%")
+            settings = self._load_app_settings()
+            settings["barge_in_sensitivity"] = round(val / 100.0, 2)
+            self._save_app_settings(settings)
+        except Exception as e:
+            self._audio_status_lbl.setText(f"Error setting Barge-In sensitivity: {e}")
+
     def _on_ptt_toggled(self, checked: bool):
         try:
             from memory import config_manager
@@ -13146,6 +13243,314 @@ class SystemConnectivityPage(QWidget):
             self._audio_status_lbl.setText(f"✅ Push-to-Talk {'enabled (Hold Ctrl+Space)' if checked else 'disabled'}")
         except Exception as e:
             self._audio_status_lbl.setText(f"Error toggling PTT: {e}")
+
+    # ── Voice provider (Gemini / ElevenLabs / system) ─────────────────────
+    # Logic lives in core/elevenlabs_tts.py; this card only edits settings.
+    # The ElevenLabs key is saved to api_keys.json, never to app_settings,
+    # and is never displayed back (the field only ever shows a placeholder).
+    def _build_voice_card(self):
+        from core.elevenlabs_tts import (
+            KNOWN_MODELS, PERSONA_PRESETS, key_is_configured, load_tts_settings,
+        )
+        s = load_tts_settings()
+        self._voice_bridge = _VoiceSettingsBridge()
+        self._voice_bridge.status.connect(self._on_voice_status)
+        self._voice_bridge.voices.connect(self._on_voices_loaded)
+
+        card = self._card(
+            "Voice (Text-to-Speech)",
+            "Choose who speaks Helios-Ai's replies and announcements. "
+            "ElevenLabs needs your own API key and uses your ElevenLabs "
+            "credits; if it fails, Helios-Ai says so and falls back to the "
+            "system voice (unless fallback is off). Live Gemini conversation "
+            "audio still uses Gemini's voice.",
+        )
+        vlay = card.layout()
+
+        def _row(label_text, widget):
+            row = QHBoxLayout()
+            lbl = QLabel(label_text)
+            lbl.setStyleSheet(f"color: {C.WHITE}; min-width: 130px;")
+            row.addWidget(lbl)
+            row.addWidget(widget, 1)
+            vlay.addLayout(row)
+            return widget
+
+        self._tts_provider_combo = QComboBox()
+        for key, label in (("gemini", "Gemini (Charon, default)"),
+                           ("elevenlabs", "ElevenLabs"),
+                           ("system", "System voice (Edge/SAPI)")):
+            self._tts_provider_combo.addItem(label, key)
+        idx = self._tts_provider_combo.findData(s.provider)
+        if idx >= 0:
+            self._tts_provider_combo.setCurrentIndex(idx)
+        self._tts_provider_combo.currentIndexChanged.connect(
+            lambda _i: self._save_voice_settings())
+        _row("Voice provider", self._tts_provider_combo)
+
+        key_row = QHBoxLayout()
+        key_lbl = QLabel("ElevenLabs API key")
+        key_lbl.setStyleSheet(f"color: {C.WHITE}; min-width: 130px;")
+        key_row.addWidget(key_lbl)
+        self._el_key_input = QLineEdit()
+        self._el_key_input.setEchoMode(QLineEdit.EchoMode.Password)
+        self._el_key_input.setPlaceholderText(
+            "Key saved — paste a new one to replace it"
+            if key_is_configured() else "Paste ElevenLabs API key")
+        key_row.addWidget(self._el_key_input, 1)
+        save_key_btn = QPushButton("Save key")
+        save_key_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        save_key_btn.clicked.connect(self._on_save_el_key)
+        key_row.addWidget(save_key_btn)
+        vlay.addLayout(key_row)
+
+        voice_row = QHBoxLayout()
+        voice_lbl = QLabel("ElevenLabs voice")
+        voice_lbl.setStyleSheet(f"color: {C.WHITE}; min-width: 130px;")
+        voice_row.addWidget(voice_lbl)
+        self._el_voice_combo = QComboBox()
+        if s.voice_id:
+            self._el_voice_combo.addItem(s.voice_name or s.voice_id, s.voice_id)
+        else:
+            self._el_voice_combo.addItem("No voice selected — Refresh voices", "")
+        self._el_voice_combo.currentIndexChanged.connect(
+            lambda _i: self._save_voice_settings())
+        voice_row.addWidget(self._el_voice_combo, 1)
+        refresh_btn = QPushButton("Refresh voices")
+        refresh_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        refresh_btn.clicked.connect(self._on_refresh_voices)
+        voice_row.addWidget(refresh_btn)
+        vlay.addLayout(voice_row)
+
+        self._el_model_combo = QComboBox()
+        for model_id, label in KNOWN_MODELS:
+            self._el_model_combo.addItem(label, model_id)
+        idx = self._el_model_combo.findData(s.model_id)
+        if idx < 0:
+            self._el_model_combo.addItem(s.model_id, s.model_id)
+            idx = self._el_model_combo.findData(s.model_id)
+        self._el_model_combo.setCurrentIndex(max(idx, 0))
+        self._el_model_combo.currentIndexChanged.connect(
+            lambda _i: self._save_voice_settings())
+        _row("ElevenLabs model", self._el_model_combo)
+
+        self._el_sliders = {}
+        for key, label, value in (
+                ("stability", "Stability", s.stability),
+                ("similarity_boost", "Similarity", s.similarity_boost),
+                ("style", "Style", s.style)):
+            slider = QSlider(Qt.Orientation.Horizontal)
+            slider.setRange(0, 100)
+            slider.setValue(round(value * 100))
+            val_lbl = QLabel(f"{value:.2f}")
+            val_lbl.setStyleSheet(f"color: {C.TEXT_MED}; min-width: 36px;")
+            slider.valueChanged.connect(
+                lambda v, lbl=val_lbl: lbl.setText(f"{v / 100:.2f}"))
+            slider.sliderReleased.connect(self._save_voice_settings)
+            row = QHBoxLayout()
+            lbl = QLabel(label)
+            lbl.setStyleSheet(f"color: {C.WHITE}; min-width: 130px;")
+            row.addWidget(lbl)
+            row.addWidget(slider, 1)
+            row.addWidget(val_lbl)
+            vlay.addLayout(row)
+            self._el_sliders[key] = slider
+
+        self._persona_combo = QComboBox()
+        for preset in PERSONA_PRESETS.values():
+            self._persona_combo.addItem(preset.label, preset.key)
+        idx = self._persona_combo.findData(s.persona_preset)
+        self._persona_combo.setCurrentIndex(max(idx, 0))
+        self._persona_combo.currentIndexChanged.connect(self._on_persona_changed)
+        _row("Persona preset", self._persona_combo)
+
+        self._persona_hint_lbl = QLabel(
+            PERSONA_PRESETS[s.persona_preset].voice_hint)
+        self._persona_hint_lbl.setWordWrap(True)
+        self._persona_hint_lbl.setStyleSheet(
+            f"color: {C.TEXT_MED}; font-size: 11px;")
+        vlay.addWidget(self._persona_hint_lbl)
+
+        persona_lbl = QLabel("Persona prompt (editable; applies on next reply)")
+        persona_lbl.setStyleSheet(f"color: {C.WHITE};")
+        vlay.addWidget(persona_lbl)
+        self._persona_edit = QTextEdit()
+        self._persona_edit.setPlainText(s.persona_prompt)
+        self._persona_edit.setMaximumHeight(90)
+        vlay.addWidget(self._persona_edit)
+        save_persona_btn = QPushButton("Save persona prompt")
+        save_persona_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        save_persona_btn.clicked.connect(self._save_voice_settings)
+        vlay.addWidget(save_persona_btn)
+
+        btn_row = QHBoxLayout()
+        test_btn = QPushButton("▶ Test voice")
+        test_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        test_btn.clicked.connect(self._on_test_voice)
+        btn_row.addWidget(test_btn)
+        self._tts_fallback_toggle = self._mk_toggle(
+            "Fall back to system voice on error", s.fallback_enabled,
+            lambda _checked: self._save_voice_settings())
+        btn_row.addWidget(self._tts_fallback_toggle)
+        vlay.addLayout(btn_row)
+
+        self._voice_status_lbl = QLabel(
+            "ElevenLabs key: " + ("configured." if key_is_configured()
+                                  else "not configured."))
+        self._voice_status_lbl.setWordWrap(True)
+        self._voice_status_lbl.setStyleSheet(
+            f"color: {C.TEXT_MED}; font-size: 11px;")
+        vlay.addWidget(self._voice_status_lbl)
+        return card
+
+    def _collect_voice_settings(self):
+        from core.elevenlabs_tts import load_tts_settings
+        s = load_tts_settings()
+        s.provider = self._tts_provider_combo.currentData() or "gemini"
+        s.voice_id = self._el_voice_combo.currentData() or ""
+        s.voice_name = (self._el_voice_combo.currentText()
+                        if s.voice_id else "")
+        s.model_id = self._el_model_combo.currentData() or s.model_id
+        s.stability = self._el_sliders["stability"].value() / 100
+        s.similarity_boost = self._el_sliders["similarity_boost"].value() / 100
+        s.style = self._el_sliders["style"].value() / 100
+        s.persona_preset = self._persona_combo.currentData() or "none"
+        s.persona_prompt = self._persona_edit.toPlainText()
+        s.fallback_enabled = self._tts_fallback_toggle.isChecked()
+        return s
+
+    def _save_voice_settings(self):
+        try:
+            from memory import config_manager
+            s = self._collect_voice_settings()
+            config_manager.save_settings(s.to_app_settings())
+            self._voice_status_lbl.setText(
+                f"✅ Voice settings saved (provider: {s.provider}).")
+        except Exception as e:
+            self._voice_status_lbl.setText(f"Error saving voice settings: {e}")
+
+    def _on_save_el_key(self):
+        key = self._el_key_input.text().strip()
+        if not key:
+            self._voice_status_lbl.setText(
+                "Paste an ElevenLabs API key first — nothing was saved.")
+            return
+        try:
+            from core.elevenlabs_tts import save_elevenlabs_api_key
+            save_elevenlabs_api_key(key)
+            self._el_key_input.clear()
+            self._el_key_input.setPlaceholderText(
+                "Key saved — paste a new one to replace it")
+            self._voice_status_lbl.setText(
+                "✅ ElevenLabs API key saved. Use Refresh voices to verify it.")
+        except Exception as e:
+            self._voice_status_lbl.setText(f"Error saving API key: {e}")
+
+    def _on_persona_changed(self, _index):
+        from core.elevenlabs_tts import PERSONA_PRESETS, load_tts_settings
+        preset_key = self._persona_combo.currentData() or "none"
+        s = load_tts_settings()
+        preset = s.apply_preset(preset_key)
+        self._persona_edit.setPlainText(s.persona_prompt)
+        self._persona_hint_lbl.setText(preset.voice_hint)
+        for key, value in (("stability", s.stability),
+                           ("similarity_boost", s.similarity_boost),
+                           ("style", s.style)):
+            self._el_sliders[key].setValue(round(value * 100))
+        self._save_voice_settings()
+        self._voice_status_lbl.setText(
+            f"✅ Persona preset applied: {preset.label} "
+            "(prompt and sliders updated; edit the prompt freely).")
+
+    def _on_voice_status(self, msg: str):
+        if hasattr(self, "_voice_status_lbl"):
+            self._voice_status_lbl.setText(msg)
+
+    def _on_refresh_voices(self):
+        self._voice_status_lbl.setText("Contacting ElevenLabs…")
+
+        def _work():
+            try:
+                from core.elevenlabs_tts import (
+                    ElevenLabsClient, get_elevenlabs_api_key)
+                client = ElevenLabsClient(get_elevenlabs_api_key())
+                voices = client.list_voices()
+                try:
+                    models = client.list_models()
+                except Exception:
+                    models = []
+                self._voice_bridge.voices.emit(voices, models)
+                self._voice_bridge.status.emit(
+                    f"✅ Loaded {len(voices)} ElevenLabs voice(s). "
+                    "Pick one, then Test voice.")
+            except Exception as e:
+                self._voice_bridge.status.emit(f"⚠️ {e}")
+
+        threading.Thread(target=_work, daemon=True,
+                         name="helios-ai-el-voices").start()
+
+    def _on_voices_loaded(self, voices, models):
+        current_id = self._el_voice_combo.currentData() or ""
+        self._el_voice_combo.blockSignals(True)
+        self._el_voice_combo.clear()
+        if not voices:
+            self._el_voice_combo.addItem(
+                "No voices on this ElevenLabs account", "")
+        for v in voices or []:
+            gender = str((v.get("labels") or {}).get("gender") or "").strip()
+            label = v["name"] + (f" ({gender})" if gender else "")
+            self._el_voice_combo.addItem(label, v["voice_id"])
+        idx = self._el_voice_combo.findData(current_id)
+        self._el_voice_combo.setCurrentIndex(max(idx, 0))
+        self._el_voice_combo.blockSignals(False)
+        if models:
+            current_model = self._el_model_combo.currentData()
+            self._el_model_combo.blockSignals(True)
+            self._el_model_combo.clear()
+            for m in models:
+                self._el_model_combo.addItem(m["name"], m["model_id"])
+            idx = self._el_model_combo.findData(current_model)
+            self._el_model_combo.setCurrentIndex(max(idx, 0))
+            self._el_model_combo.blockSignals(False)
+        self._save_voice_settings()
+
+    def _on_test_voice(self):
+        s = self._collect_voice_settings()
+        if s.provider != "elevenlabs":
+            self._voice_status_lbl.setText(
+                "Test voice exercises ElevenLabs; set the provider to "
+                "ElevenLabs first (your current provider is unchanged "
+                "until you do).")
+            return
+        self._save_voice_settings()
+        self._voice_status_lbl.setText("Testing ElevenLabs voice…")
+
+        def _work():
+            try:
+                from core.elevenlabs_tts import speak_with_fallback
+                from actions.attention_monitor import _speak_edge_native
+                result = speak_with_fallback(
+                    "Helios-Ai voice test. This is the ElevenLabs voice "
+                    "you selected.", s,
+                    fallback_fn=_speak_edge_native,
+                    notice_fn=lambda msg: self._voice_bridge.status.emit(
+                        f"⚠️ {msg}"),
+                    fallback_name="system voice")
+                if result["ok"] and not result["fallback_used"]:
+                    self._voice_bridge.status.emit(
+                        "✅ ElevenLabs test voice played.")
+                elif result["fallback_used"]:
+                    self._voice_bridge.status.emit(
+                        "⚠️ ElevenLabs failed; you heard the system voice "
+                        "instead. See the notice above.")
+                else:
+                    self._voice_bridge.status.emit(
+                        "⚠️ Test voice did not play. See the notice above.")
+            except Exception as e:
+                self._voice_bridge.status.emit(f"⚠️ Test voice failed: {e}")
+
+        threading.Thread(target=_work, daemon=True,
+                         name="helios-ai-el-test").start()
 
     def _open_memory_inspector(self):
         try:

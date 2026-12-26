@@ -443,8 +443,11 @@ class HomeAssistantProvider(SmartHomeProvider):
         entity = client.state(entity_id)
         state = _clean(entity.get("state")).lower()
         online = state not in ("unavailable", "unknown", "")
+        record = entity_to_record(entity, room=_clean(device.get("room")) or "Home")
         return {
             "online": online,
+            "is_on": record["is_on"] if record else None,
+            "traits": record["traits"] if record else {"state": state},
             "detail": f"{device.get('name', entity_id)}: Home Assistant reports state '{state}'.",
         }
 
@@ -478,19 +481,28 @@ class HomeAssistantProvider(SmartHomeProvider):
         )
         client.call_service(service_domain, service, data)
 
-        # Re-read: report what HA says now, not what we hoped for.
+        # Re-read: report what HA says now, not what we hoped for.  If the
+        # re-read fails the command may still have worked, so this is
+        # unverified (state_reread False), not a failure.
         try:
             entity = client.state(entity_id)
         except HomeAssistantError as exc:
-            raise HomeAssistantError(
-                f"{service_domain}.{service} was accepted by Home Assistant for {name}, "
-                f"but reading its state back failed, so the result is unconfirmed: {exc}"
-            ) from exc
+            return {
+                "is_on": bool(device.get("is_on")),
+                "traits": traits,
+                "state_reread": False,
+                "detail": (
+                    f"{service_domain}.{service} was accepted by Home Assistant "
+                    f"for {name}, but reading its state back failed, so the "
+                    f"result is unconfirmed: {exc}"
+                ),
+            }
         record = entity_to_record(entity, room=_clean(device.get("room")) or "Home")
         if record is None:  # pragma: no cover - entity_id already validated
             raise HomeAssistantError(f"Home Assistant returned an unusable state for {entity_id}.")
         detail = expectation(record)
-        return {"is_on": record["is_on"], "traits": record["traits"], "detail": detail}
+        return {"is_on": record["is_on"], "traits": record["traits"],
+                "state_reread": True, "detail": detail}
 
     def _plan(self, domain, entity_id, name, traits, action, payload):
         """Return (service_domain, service, data, detail_fn) or raise.
