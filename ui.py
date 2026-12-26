@@ -1602,6 +1602,16 @@ def _default_app_settings() -> dict:
         "tts_persona_preset": "none",
         "tts_persona_prompt": "",
         "tts_fallback_enabled": True,
+        # Agent-PC sandbox (Phase 2, agent_pc/sandbox.py). Backend
+        # auto = Docker > WSL > local-restricted; isolation level is
+        # shown in the dashboard, never overstated. No secrets here:
+        # env_names lists NAMES only, values stay in env/api_keys.json.
+        "sandbox_backend": "auto",
+        "sandbox_image": "python:3.12-slim",
+        "sandbox_network": "allowlist",
+        "sandbox_cpus": 2.0,
+        "sandbox_memory_mb": 2048,
+        "sandbox_timeout_s": 120,
     }
 
 

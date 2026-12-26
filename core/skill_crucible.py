@@ -231,6 +231,38 @@ class SkillCrucible:
         msg = f"Installed: {', '.join(installed_any)}" if installed_any else "All dependencies satisfied."
         return True, msg
 
+
+    @classmethod
+    def _run_via_agent_sandbox(cls, harness_script: str, timeout: float):
+        """Run the harness in the Phase 2 sandbox when Docker/WSL exists.
+
+        Returns (returncode, stdout, stderr, backend) or None when no
+        real sandbox backend is available (caller falls back to the
+        isolated subprocess and says so in telemetry). Local-restricted
+        is NOT used here: it is no stronger than the existing
+        subprocess, and pretending otherwise would be fake isolation.
+        """
+        if os.environ.get("HELIOS_CRUCIBLE_SANDBOX", "").strip() == "0":
+            return None
+        try:
+            from agent_pc.sandbox import SandboxConfig, SandboxManager
+            manager = SandboxManager(SandboxConfig.from_env())
+            available = manager.detect()["available"]
+            backend = next((b for b in ("docker", "wsl")
+                            if available.get(b)), None)
+            if backend is None:
+                return None
+            manager.config.backend = backend
+            manager.workspace.write_text("crucible_harness.py", harness_script)
+            result = manager.exec(
+                "python3 crucible_harness.py",
+                timeout_s=min(timeout, 30.0), trusted_internal=True,
+                actor="crucible")
+            return result.exit_code, result.stdout, result.stderr, backend
+        except Exception as exc:
+            logger.info("Crucible sandbox unavailable (%s); subprocess fallback", exc)
+            return None
+
     @classmethod
     def run_sandbox_test(
         cls,
@@ -301,21 +333,32 @@ if __name__ == '__main__':
 """
         start_time = time.time()
         try:
-            _keep = ("PATH", "SystemRoot", "TEMP", "TMP", "LANG", "LC_ALL")
-            _env = {k: os.environ[k] for k in _keep if k in os.environ}
-            proc = subprocess.run(
-                [py_exe, "-I", "-c", harness_script],
-                capture_output=True,
-                text=True,
-                timeout=min(timeout, 30.0),
-                env=_env,
-            )
+            # Phase 2: real sandbox (Docker/WSL) when available; the
+            # isolated subprocess remains the stated fallback.
+            sandboxed = cls._run_via_agent_sandbox(harness_script, timeout)
+            if sandboxed is not None:
+                returncode, stdout, stderr, backend = sandboxed
+                sandbox_telemetry = {"sandbox_backend": backend,
+                                     "sandbox_fallback": False}
+            else:
+                _keep = ("PATH", "SystemRoot", "TEMP", "TMP", "LANG", "LC_ALL")
+                _env = {k: os.environ[k] for k in _keep if k in os.environ}
+                proc = subprocess.run(
+                    [py_exe, "-I", "-c", harness_script],
+                    capture_output=True,
+                    text=True,
+                    timeout=min(timeout, 30.0),
+                    env=_env,
+                )
+                returncode, stdout, stderr = proc.returncode, proc.stdout, proc.stderr
+                sandbox_telemetry = {"sandbox_backend": "subprocess",
+                                     "sandbox_fallback": True}
             elapsed = time.time() - start_time
-            if proc.returncode != 0:
-                err_text = proc.stderr.strip() or proc.stdout.strip() or "Process exited with error code."
-                return False, f"Sandbox Test Failed: {err_text[:300]}", {"elapsed_s": elapsed}
+            if returncode != 0:
+                err_text = stderr.strip() or stdout.strip() or "Process exited with error code."
+                return False, f"Sandbox Test Failed: {err_text[:300]}", {"elapsed_s": elapsed, **sandbox_telemetry}
 
-            output_str = proc.stdout.strip()
+            output_str = stdout.strip()
             # Extract JSON output
             test_results = None
             try:
@@ -334,16 +377,17 @@ if __name__ == '__main__':
 
             if test_results is None:
                 # Fail closed: unparseable output is not a pass.
-                return False, "Sandbox Test Failed: no parseable test results.", {"elapsed_s": elapsed}
+                return False, "Sandbox Test Failed: no parseable test results.", {"elapsed_s": elapsed, **sandbox_telemetry}
 
             all_passed = all(t.get("success", False) for t in test_results)
             if not all_passed:
                 first_err = next((t.get("error", "Unknown test failure") for t in test_results if not t.get("success")), "Test failed")
-                return False, f"Test Verification Failed: {first_err}", {"results": test_results, "elapsed_s": elapsed}
+                return False, f"Test Verification Failed: {first_err}", {"results": test_results, "elapsed_s": elapsed, **sandbox_telemetry}
 
             return True, f"Passed {len(test_results)}/{len(test_results)} tests in {elapsed:.2f}s", {
                 "results": test_results,
-                "elapsed_s": elapsed
+                "elapsed_s": elapsed,
+                **sandbox_telemetry
             }
 
         except subprocess.TimeoutExpired:

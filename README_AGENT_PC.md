@@ -121,3 +121,61 @@ respect each site's terms.
 - Nothing here changes Helios-Ai's existing trust model: single user,
   trusted LAN, no port-forwarding, and the agent runs with your user's
   privileges on your machine. Give it tasks accordingly.
+
+## Phase 2 — sandboxed workspace computer
+
+`agent_pc/sandbox.py` gives Helios its own machine for shell/code work.
+Backend selection is `auto` = Docker > WSL > local-restricted, and the
+isolation level is stated honestly everywhere it surfaces:
+
+- **Docker** is the only real sandbox boundary: only the agent workspace
+  is mounted (`/workspace`), capabilities dropped, no-new-privileges,
+  read-only root + tmpfs `/tmp`, CPU/memory/PID limits, per-command
+  timeout. Snapshot = workspace tarball + `docker commit`; rollback
+  restores both.
+- **WSL2** is partial isolation: Windows drives are reachable via
+  `/mnt/c` unless the distro is configured otherwise. Commands touching
+  `/mnt/<drive>` are denied by policy, but that is a policy check, not
+  a boundary.
+- **Local-restricted** is NOT isolation: a same-user host subprocess
+  with scrubbed environment, workspace cwd, command classification and
+  timeouts. It reduces accidents; it does not contain a determined
+  command. If you configure `backend: docker` explicitly and Docker is
+  unavailable, Helios refuses rather than silently falling back weaker.
+
+Command tiers: read runs automatically; write/install/destructive need
+human approval (dashboard/HUD approver; no approver = denied); denied
+commands never run (`rm -rf /`, mkfs, raw-device writes, fork bombs,
+pipe-remote-code-to-shell, sudo, credential paths, host drives,
+container control from inside). Unknown commands fail closed as gated
+writes. Output is bounded and redacted; every command lands in the same
+Phase 1 audit log; new workspace files are registered as artifacts.
+
+Network policy: `off` / `allowlist` (default) / `open`. Only Docker
+`off` is packet-level (`--network none`). Allowlist is enforced at
+command level for known network tools (curl/wget/git/pip/…) against
+allowlisted domains — a process already inside could bypass it, and
+the dashboard status says so.
+
+Secrets are injected by name only (`env_names` allowlist in
+`config/agent_pc_sandbox.example.json`): Docker receives `-e NAME` and
+reads the value from the CLI environment; values never appear in argv,
+audit, terminal log or results.
+
+Dashboard: the `/agent-pc` page gains a Sandbox section (status with
+isolation level, start/stop/kill, snapshot/rollback, terminal log,
+human-typed exec where you are the approver — denied tier still
+refuses). API under `/api/agent-pc/sandbox/*`, same fail-closed
+admin-token + dashboard-session auth as Phase 1. The `agent_pc_sandbox`
+tool exposes it to Helios; settings defaults live in `ui.py`
+(`sandbox_backend/image/network/cpus/memory_mb/timeout_s`).
+
+Crucible: skill-synthesis tests run inside the sandbox when Docker/WSL
+is available; otherwise the existing isolated subprocess is used and
+telemetry states `sandbox_fallback: true`. Local-restricted is never
+passed off as a sandbox for Crucible. `HELIOS_CRUCIBLE_SANDBOX=0`
+disables the sandbox path.
+
+Unproven until run on Jace's laptop: real Docker container lifecycle,
+WSL distro behaviour, image pull, and Windows paths. Tests mock
+Docker/WSL CLIs and run the local backend for real.

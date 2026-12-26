@@ -1331,6 +1331,28 @@ TOOL_DECLARATIONS = [
         }
     },
     {
+        "name": "agent_pc_sandbox",
+        "description": (
+            "Run a shell/code command in Helios-Ai's own sandboxed "
+            "workspace computer (Phase 2: Docker container if available, "
+            "else WSL, else restricted local subprocess — the result "
+            "states the real isolation level). Only the agent workspace "
+            "is mounted. Read-only commands run automatically; writes, "
+            "installs and destructive commands require user approval in "
+            "the dashboard and are refused without it; dangerous "
+            "commands (rm -rf /, pipe-to-shell, credential paths, host "
+            "drives) never run. Use for code execution, builds, tests "
+            "and file work inside the workspace."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "command": {"type": "STRING", "description": "Shell command to run in the sandbox workspace"},
+            },
+            "required": ["command"]
+        }
+    },
+    {
         "name": "browser_control",
         "description": (
             "Complete browser automation powered by Microsoft Playwright MCP. "
@@ -6188,6 +6210,16 @@ class HeliosAiLive:
                         str(args.get("task") or ""),
                         str(args.get("start_url") or "") or None))
                 result = r or "Browser task returned no result."
+
+            elif name == "agent_pc_sandbox":
+                # Sandboxed workspace computer (Phase 2). Tier policy +
+                # approval + audit live in agent_pc/sandbox.py; gated
+                # tiers without a dashboard approver are refused.
+                from agent_pc.sandbox import run_sandbox_command
+                r = await loop.run_in_executor(
+                    None,
+                    lambda: run_sandbox_command(str(args.get("command") or "")))
+                result = r or "Sandbox command returned no result."
 
             elif name == "file_controller":
                 r = await loop.run_in_executor(None, lambda: file_controller(parameters=args, player=self.ui))

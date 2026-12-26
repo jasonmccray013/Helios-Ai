@@ -24,6 +24,11 @@ from .policy import (
 )
 from .schema import Action, ActionValidationError, validate_action, validate_url
 from .runtime import AgentPcRuntime, get_runtime, parse_browser_command, run_agent_pc_task
+from .sandbox import (
+    ApprovalRequired, BackendUnavailable, CommandDenied, ExecResult,
+    SandboxConfig, SandboxError, SandboxManager, Tier, classify_command,
+    get_sandbox_manager, run_sandbox_command, set_sandbox_manager,
+)
 from .workspace import AgentWorkspace, PathRefused, WorkspaceError
 
 __all__ = [
@@ -39,4 +44,8 @@ __all__ = [
     "classify_action", "get_runtime", "make_default_planner",
     "parse_browser_command", "redact", "redact_text", "run_agent_pc_task",
     "redact_url", "requires_approval", "validate_action", "validate_url",
+    "ApprovalRequired", "BackendUnavailable", "CommandDenied", "ExecResult",
+    "SandboxConfig", "SandboxError", "SandboxManager", "Tier",
+    "classify_command", "get_sandbox_manager", "run_sandbox_command",
+    "set_sandbox_manager",
 ]
