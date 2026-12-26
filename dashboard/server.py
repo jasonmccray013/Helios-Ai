@@ -967,6 +967,15 @@ class DashboardServer:
         except Exception as exc:
             print(f"[Dashboard] Agent-PC live view unavailable: {exc}")
 
+        # Agent-PC sandbox (Phase 2): status/terminal/snapshots/control.
+        # Same fail-closed auth as the live view.
+        try:
+            from dashboard.agent_pc_sandbox import mount_sandbox
+
+            mount_sandbox(app, dashboard_token_error=self._token_error)
+        except Exception as exc:
+            print(f"[Dashboard] Agent-PC sandbox unavailable: {exc}")
+
         def _request_token(req: Request) -> str:
             return req.headers.get("authorization", "").removeprefix("Bearer ").strip()
 

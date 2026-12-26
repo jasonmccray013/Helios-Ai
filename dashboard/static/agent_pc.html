@@ -99,6 +99,25 @@
   <ul id="files"><li class="muted">No artifacts yet.</li></ul>
 </section>
 
+<section>
+  <h2>SANDBOX COMPUTER (PHASE 2)</h2>
+  <div id="sandbox-status" class="muted" style="font-size:13px">Not loaded.</div>
+  <div class="controls">
+    <button id="sb-start">Start</button>
+    <button id="sb-stop">Stop</button>
+    <button id="sb-kill" class="danger">Kill</button>
+    <button id="sb-snapshot">Snapshot</button>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <input type="text" id="sb-command" placeholder="Command in sandbox workspace (you are the approver; denied commands still refuse)"
+      style="flex:1;min-width:220px;background:rgba(0,0,0,0.35);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:8px 12px">
+    <button id="sb-exec">Run</button>
+  </div>
+  <ul id="sandbox-terminal" style="margin-top:10px"><li class="muted">No commands yet.</li></ul>
+  <h2 style="margin-top:14px">SNAPSHOTS</h2>
+  <ul id="sandbox-snapshots"><li class="muted">None.</li></ul>
+</section>
+
 <script>
 (function () {
   var adminToken = sessionStorage.getItem('helios_admin_token') || '';
@@ -225,8 +244,72 @@
   });
   if (adminToken) document.getElementById('admin-token').value = adminToken;
 
+
+  function refreshSandbox() {
+    if (!adminToken) return;
+    api('/api/agent-pc/sandbox/status').then(function (r) {
+      document.getElementById('sandbox-status').textContent =
+        r.state + ' · backend: ' + (r.backend || r.configured_backend) +
+        ' · isolation: ' + (r.isolation || 'n/a') +
+        ' · network: ' + r.network + ' (' + r.network_enforcement + ')' +
+        ' · limits: ' + r.limits.cpus + ' CPU / ' + r.limits.memory_mb + ' MB';
+    }).catch(function () {});
+    api('/api/agent-pc/sandbox/terminal?limit=20').then(function (r) {
+      var entries = (r.entries || []).slice().reverse();
+      document.getElementById('sandbox-terminal').innerHTML = entries.length
+        ? entries.map(function (e) {
+            return '<li><span class="muted">[' + esc(e.backend) + '/' + esc(e.tier) +
+              ' exit=' + esc(e.exit_code) + ']</span> ' + esc(e.command) +
+              (e.stdout ? '<br><span class="muted">' + esc(e.stdout.slice(0, 500)) + '</span>' : '') +
+              (e.stderr ? '<br><span class="muted">stderr: ' + esc(e.stderr.slice(0, 300)) + '</span>' : '') +
+              '</li>';
+          }).join('')
+        : '<li class="muted">No commands yet.</li>';
+    }).catch(function () {});
+    api('/api/agent-pc/sandbox/snapshots').then(function (r) {
+      var snaps = r.snapshots || [];
+      document.getElementById('sandbox-snapshots').innerHTML = snaps.length
+        ? snaps.map(function (sn) {
+            return '<li>' + esc(sn.id) + ' <span class="muted">' + esc(sn.label || '') +
+              ' · ' + esc(sn.backend || '') + ' · ' + esc(sn.size_bytes) + ' bytes</span> ' +
+              '<button data-rollback="' + esc(sn.id) + '">Rollback</button></li>';
+          }).join('')
+        : '<li class="muted">None.</li>';
+      document.querySelectorAll('button[data-rollback]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          if (!confirm('Rollback workspace to ' + btn.dataset.rollback + '? Current workspace files are replaced.')) return;
+          api('/api/agent-pc/sandbox/rollback', {
+            method: 'POST', body: JSON.stringify({ snapshot_id: btn.dataset.rollback })
+          }).then(function () { refresh(); refreshSandbox(); })
+            .catch(function (e) { showError(e.message); });
+        });
+      });
+    }).catch(function () {});
+  }
+  function sandboxControl(action) {
+    if (action === 'kill' && !confirm('Kill the sandbox computer?')) return;
+    api('/api/agent-pc/sandbox/control/' + action, { method: 'POST', body: '{}' })
+      .then(refreshSandbox).catch(function (e) { showError(e.message); });
+  }
+  document.getElementById('sb-start').addEventListener('click', function () { sandboxControl('start'); });
+  document.getElementById('sb-stop').addEventListener('click', function () { sandboxControl('stop'); });
+  document.getElementById('sb-kill').addEventListener('click', function () { sandboxControl('kill'); });
+  document.getElementById('sb-snapshot').addEventListener('click', function () {
+    api('/api/agent-pc/sandbox/snapshot', { method: 'POST', body: '{}' })
+      .then(refreshSandbox).catch(function (e) { showError(e.message); });
+  });
+  document.getElementById('sb-exec').addEventListener('click', function () {
+    var cmd = document.getElementById('sb-command').value.trim();
+    if (!cmd) return;
+    api('/api/agent-pc/sandbox/exec', {
+      method: 'POST', body: JSON.stringify({ command: cmd })
+    }).then(refreshSandbox).catch(function (e) { showError(e.message); refreshSandbox(); });
+  });
+
   renderControls();
   refresh();
+  refreshSandbox();
+  setInterval(refreshSandbox, 4000);
   setInterval(refresh, 2000);
 })();
 </script>
