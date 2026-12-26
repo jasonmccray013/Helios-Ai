@@ -952,6 +952,21 @@ class DashboardServer:
     def _build_app(self) -> "FastAPI":
         app = FastAPI(docs_url=None, redoc_url=None)
 
+        # Agent-PC live view + control API (Phase 1). API routes require
+        # the gateway admin token AND a valid dashboard session; the
+        # /agent-pc page shell carries no data. Until agent_pc.runtime
+        # registers a session, the API honestly reports not_running.
+        try:
+            from dashboard.agent_pc_liveview import mount_agent_pc
+
+            mount_agent_pc(
+                app,
+                dashboard_token_error=self._token_error,
+                page_html_provider=lambda: _read("agent_pc.html"),
+            )
+        except Exception as exc:
+            print(f"[Dashboard] Agent-PC live view unavailable: {exc}")
+
         def _request_token(req: Request) -> str:
             return req.headers.get("authorization", "").removeprefix("Bearer ").strip()
 

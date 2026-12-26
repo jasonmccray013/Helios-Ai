@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Helios-Ai Agent PC — Live View</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #030712;
+    --surface: rgba(255,255,255,0.04);
+    --border: rgba(255,255,255,0.1);
+    --accent: #00e5ff;
+    --text: #ffffff;
+    --muted: #94a3b8;
+    --danger: #f87171;
+  }
+  body { background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    padding: 16px; max-width: 1100px; margin: 0 auto; }
+  header { display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+  h1 { font-size: 18px; letter-spacing: 1.5px; }
+  h1 span { color: var(--accent); }
+  .badge { padding: 4px 12px; border-radius: 999px; border: 1px solid var(--border);
+    background: var(--surface); font-size: 12px; font-weight: 600; color: var(--muted); }
+  .badge.live { color: var(--accent); border-color: var(--accent); }
+  section { margin-top: 16px; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 14px; }
+  h2 { font-size: 13px; letter-spacing: 1px; color: var(--accent); margin-bottom: 10px; }
+  #frame-wrap { display: flex; align-items: center; justify-content: center;
+    min-height: 240px; background: rgba(0,0,0,0.35); border-radius: 8px; overflow: hidden; }
+  #frame { max-width: 100%; display: none; }
+  #frame-empty { color: var(--muted); font-size: 14px; text-align: center; padding: 24px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  button { background: transparent; color: var(--text); border: 1px solid var(--accent);
+    border-radius: 8px; padding: 8px 16px; font-size: 13px; font-weight: 600; cursor: pointer; }
+  button:hover:not(:disabled) { background: rgba(0,229,255,0.12); }
+  button:disabled { opacity: 0.35; cursor: not-allowed; border-color: var(--border); }
+  button.danger { border-color: var(--danger); color: var(--danger); }
+  button.reject { border-color: var(--danger); color: var(--danger); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  input[type=password] { flex: 1; min-width: 220px; background: rgba(0,0,0,0.35);
+    border: 1px solid var(--border); border-radius: 8px; color: var(--text); padding: 8px 12px; }
+  ul { list-style: none; font-size: 13px; }
+  li { padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.05); color: var(--text); }
+  li .muted, .muted { color: var(--muted); }
+  .approval { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  #error { color: var(--danger); font-size: 13px; margin-top: 10px; min-height: 16px; }
+  #task { color: var(--muted); font-size: 13px; margin-top: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>HELIOS-AI <span>AGENT PC</span></h1>
+  <span class="badge" id="state-badge">not connected</span>
+</header>
+<div id="task"></div>
+<div id="error"></div>
+
+<section id="auth-section">
+  <h2>ADMIN TOKEN</h2>
+  <div class="row">
+    <input type="password" id="admin-token" placeholder="HELIOS_GATEWAY_ADMIN_TOKEN" autocomplete="off">
+    <button id="save-token">Connect</button>
+  </div>
+  <p class="muted" style="font-size:12px;margin-top:8px">
+    Kept in this tab's session storage only. The dashboard session token is
+    sent alongside it when you arrived via the dashboard login.
+  </p>
+</section>
+
+<section>
+  <h2>LIVE VIEW</h2>
+  <div id="frame-wrap">
+    <img id="frame" alt="Latest agent-PC screenshot">
+    <div id="frame-empty">No session running.</div>
+  </div>
+  <div class="controls">
+    <button id="btn-pause">Pause</button>
+    <button id="btn-resume">Resume</button>
+    <button id="btn-takeover">Take over</button>
+    <button id="btn-stop" class="danger">Stop</button>
+  </div>
+</section>
+
+<section>
+  <h2>APPROVALS</h2>
+  <ul id="approvals"><li class="muted">None pending.</li></ul>
+</section>
+
+<section>
+  <h2>STEP LOG</h2>
+  <ul id="steps"><li class="muted">No steps yet.</li></ul>
+</section>
+
+<section>
+  <h2>WORKSPACE FILES / ARTIFACTS</h2>
+  <ul id="files"><li class="muted">No artifacts yet.</li></ul>
+</section>
+
+<script>
+(function () {
+  var adminToken = sessionStorage.getItem('helios_admin_token') || '';
+  var dashToken = sessionStorage.getItem('helios-ai_token') || '';
+  var lastFrameRef = '';
+  var state = 'not_running';
+
+  function headers() {
+    var h = { 'Content-Type': 'application/json' };
+    if (adminToken) h['X-Admin-Token'] = adminToken;
+    if (dashToken) h['X-Dashboard-Token'] = dashToken;
+    return h;
+  }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function showError(msg) { document.getElementById('error').textContent = msg || ''; }
+
+  function api(path, opts) {
+    opts = opts || {};
+    opts.headers = headers();
+    return fetch(path, opts).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (body) {
+        if (!r.ok) throw new Error(body.detail || body.error || ('HTTP ' + r.status));
+        return body;
+      });
+    });
+  }
+
+  function renderControls() {
+    document.getElementById('btn-pause').disabled = state !== 'running';
+    document.getElementById('btn-resume').disabled = !(state === 'paused' || state === 'takeover');
+    document.getElementById('btn-takeover').disabled = !(state === 'running' || state === 'paused');
+    document.getElementById('btn-stop').disabled =
+      !(state === 'running' || state === 'paused' || state === 'takeover' || state === 'error');
+  }
+
+  function refresh() {
+    if (!adminToken) { showError('Enter the admin token to connect.'); return; }
+    api('/api/agent-pc/status').then(function (s) {
+      state = s.state || 'not_running';
+      var badge = document.getElementById('state-badge');
+      badge.textContent = state.replace('_', ' ') +
+        (s.pending_approvals ? ' · ' + s.pending_approvals + ' approval(s) pending' : '');
+      badge.className = 'badge' + (s.running ? ' live' : '');
+      document.getElementById('task').textContent =
+        s.task ? ('Task: ' + s.task) : (s.detail || '');
+      renderControls();
+      showError('');
+    }).catch(function (e) { showError(e.message); });
+
+    api('/api/agent-pc/screenshot?format=base64').then(function (r) {
+      var img = document.getElementById('frame');
+      var empty = document.getElementById('frame-empty');
+      if (r.frame && r.frame.data_base64) {
+        if (r.frame.ref !== lastFrameRef) {
+          lastFrameRef = r.frame.ref;
+          img.src = 'data:' + (r.frame.mime_type || 'image/png') + ';base64,' + r.frame.data_base64;
+        }
+        img.style.display = 'block'; empty.style.display = 'none';
+      } else {
+        img.style.display = 'none'; empty.style.display = 'block';
+        empty.textContent = r.running
+          ? 'Session running — no frame captured yet.'
+          : 'No session running.';
+        lastFrameRef = '';
+      }
+    }).catch(function () { /* 413 reference-only frames: keep last image */ });
+
+    api('/api/agent-pc/approvals').then(function (r) {
+      var pending = (r.approvals || []).filter(function (a) { return a.status === 'pending'; });
+      var ul = document.getElementById('approvals');
+      if (!pending.length) { ul.innerHTML = '<li class="muted">None pending.</li>'; return; }
+      ul.innerHTML = pending.map(function (a) {
+        return '<li class="approval"><span><strong>' + esc(a.kind) + '</strong> ' +
+          esc(a.summary) + (a.detail ? ' <span class="muted">' + esc(a.detail) + '</span>' : '') +
+          '</span><span class="row">' +
+          '<button data-decide="approve" data-id="' + esc(a.id) + '">Approve</button>' +
+          '<button class="reject" data-decide="reject" data-id="' + esc(a.id) + '">Reject</button>' +
+          '</span></li>';
+      }).join('');
+      ul.querySelectorAll('button[data-decide]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          api('/api/agent-pc/approvals/' + encodeURIComponent(btn.dataset.id) + '/decide', {
+            method: 'POST', body: JSON.stringify({ decision: btn.dataset.decide })
+          }).then(refresh).catch(function (e) { showError(e.message); });
+        });
+      });
+    }).catch(function () {});
+
+    api('/api/agent-pc/steps?limit=50').then(function (r) {
+      var ul = document.getElementById('steps');
+      var steps = (r.steps || []).slice().reverse();
+      ul.innerHTML = steps.length ? steps.map(function (s) {
+        return '<li><span class="muted">#' + esc(s.seq) + ' ' + esc(s.kind) + '</span> ' +
+          esc(s.text) + '</li>';
+      }).join('') : '<li class="muted">No steps yet.</li>';
+    }).catch(function () {});
+
+    api('/api/agent-pc/workspace/files').then(function (r) {
+      var ul = document.getElementById('files');
+      ul.innerHTML = (r.files || []).length ? r.files.map(function (f) {
+        return '<li>' + esc(f.name) + ' <span class="muted">' + esc(f.kind) +
+          (f.size_bytes != null ? ' · ' + esc(f.size_bytes) + ' bytes' : '') + '</span></li>';
+      }).join('') : '<li class="muted">No artifacts yet.</li>';
+    }).catch(function () {});
+  }
+
+  function control(action) {
+    if (action === 'stop' && !confirm('Stop the agent-PC session?')) return;
+    api('/api/agent-pc/control/' + action, { method: 'POST', body: '{}' })
+      .then(refresh).catch(function (e) { showError(e.message); });
+  }
+  document.getElementById('btn-pause').addEventListener('click', function () { control('pause'); });
+  document.getElementById('btn-resume').addEventListener('click', function () { control('resume'); });
+  document.getElementById('btn-takeover').addEventListener('click', function () { control('takeover'); });
+  document.getElementById('btn-stop').addEventListener('click', function () { control('stop'); });
+  document.getElementById('save-token').addEventListener('click', function () {
+    adminToken = document.getElementById('admin-token').value.trim();
+    sessionStorage.setItem('helios_admin_token', adminToken);
+    refresh();
+  });
+  if (adminToken) document.getElementById('admin-token').value = adminToken;
+
+  renderControls();
+  refresh();
+  setInterval(refresh, 2000);
+})();
+</script>
+</body>
+</html>
