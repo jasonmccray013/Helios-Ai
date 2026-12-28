@@ -124,6 +124,7 @@ fun HeliosAiConnectApp(
     var showManual by rememberSaveable { mutableStateOf(false) }
     var manualHost by rememberSaveable { mutableStateOf("") }
     var manualPort by rememberSaveable { mutableStateOf("8765") }
+    var manualCode by rememberSaveable { mutableStateOf("") }
     var scanError by rememberSaveable { mutableStateOf<String?>(null) }
     var discovering by rememberSaveable { mutableStateOf(false) }
     var discoveryMessage by rememberSaveable { mutableStateOf<String?>(null) }
@@ -217,8 +218,8 @@ fun HeliosAiConnectApp(
                     )
                 } else if (showManual) {
                     ManualConnectDialog(
-                        host = manualHost, port = manualPort,
-                        onHostChange = { manualHost = it }, onPortChange = { manualPort = it },
+                        host = manualHost, port = manualPort, code = manualCode,
+                        onHostChange = { manualHost = it }, onPortChange = { manualPort = it }, onCodeChange = { manualCode = it },
                         onDismiss = { showManual = false },
                         onConnect = {
                             val p = manualPort.toIntOrNull()
@@ -228,10 +229,26 @@ fun HeliosAiConnectApp(
                                 return@ManualConnectDialog
                             }
                             AgentStateStore.setGateway(GatewayEndpoint(name = "Helios-Ai PC", host = manualHost.trim(), port = p))
-                            AgentStateStore.setStatus("Manual endpoint selected")
+                            if (manualCode.isNotBlank()) {
+                                // Broken-camera path: desktop Add Device shows a
+                                // 6-digit code; PAIR_REQUEST carries it and the
+                                // gateway issues the credential on match.
+                                AgentStateStore.setPairingOffer(PairingOffer(
+                                    service = "helios-ai-connect",
+                                    host = manualHost.trim(),
+                                    port = p,
+                                    pairingToken = "",
+                                    pairingCode = manualCode.trim(),
+                                    expiresInSeconds = 0,
+                                    createdAt = "",
+                                ))
+                                AgentStateStore.setStatus("Pairing code entered")
+                            } else {
+                                AgentStateStore.setStatus("Manual endpoint selected")
+                            }
                             onStartService()
                             showManual = false
-                            navController.navigate("connected_anim")
+                            navController.navigate("pairing_pending")
                         }
                     )
                 } else {
@@ -254,7 +271,7 @@ fun HeliosAiConnectApp(
                                     AgentStateStore.setGateway(it)
                                     AgentStateStore.setStatus("Gateway found by discovery")
                                     onStartService()
-                                    navController.navigate("connected_anim")
+                                    navController.navigate("pairing_pending")
                                 },
                                 onError = {
                                     discovering = false
@@ -287,9 +304,27 @@ fun HeliosAiConnectApp(
                     }
                 )
             }
+            composable("pairing_pending") {
+                PairingStatusScreen(
+                    gateway = gateway,
+                    state = connectionState,
+                    status = status,
+                    error = lastError,
+                    onRetry = onStartService,
+                    onCancel = {
+                        context.startService(Intent(context, HeliosAiConnectForegroundService::class.java).apply {
+                            action = HeliosAiConnectForegroundService.ACTION_STOP
+                        })
+                        navController.navigate("connect") { popUpTo(0) }
+                    },
+                )
+            }
             composable("connected_anim") {
                 ConnectedAnimatedScreen(
-                    onFinished = { navController.navigate("home") { popUpTo(0) } }
+                    onFinished = {
+                        if (credential != null) navController.navigate("home") { popUpTo(0) }
+                        else navController.navigate("pairing_pending") { popUpTo(0) }
+                    }
                 )
             }
             composable("home") {
@@ -301,10 +336,14 @@ fun HeliosAiConnectApp(
                         logs = logs,
                         status = status,
                         onDisconnect = {
+                            storage.clearCredential()
+                            storage.clearGatewayHint()
+                            AgentStateStore.setCredential(null)
+                            AgentStateStore.setPairingOffer(null)
                             context.startService(Intent(context, HeliosAiConnectForegroundService::class.java).apply {
                                 action = HeliosAiConnectForegroundService.ACTION_STOP
                             })
-                            navController.navigate("welcome") { popUpTo(0) }
+                            navController.navigate("connect") { popUpTo(0) }
                         },
                         onOpenPermissions = {
                             val intent = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
@@ -314,6 +353,15 @@ fun HeliosAiConnectApp(
                             context.startActivity(intent)
                         },
                         onOpenChat = { navController.navigate("chat") }
+                    )
+                } else {
+                    PairingStatusScreen(
+                        gateway = gateway,
+                        state = connectionState,
+                        status = status,
+                        error = lastError,
+                        onRetry = onStartService,
+                        onCancel = { navController.navigate("connect") { popUpTo(0) } },
                     )
                 }
             }
@@ -406,6 +454,41 @@ fun ConnectChoiceScreen(
             }
             Spacer(modifier = Modifier.height(12.dp))
             TextButton(onClick = onEnterIp) { Text("Enter IP Manually") }
+        }
+    }
+}
+
+@Composable
+fun PairingStatusScreen(
+    gateway: GatewayEndpoint?,
+    state: ConnectionState,
+    status: String,
+    error: String?,
+    onRetry: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        GlassCard {
+            Text("Pairing with Helios-Ai PC", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(gateway?.let { "${it.name} · ${it.host}:${it.port}" } ?: "No PC selected", color = androidx.compose.ui.graphics.Color.White)
+            Spacer(modifier = Modifier.height(8.dp))
+            Text("State: $state", color = androidx.compose.ui.graphics.Color.White)
+            Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            error?.let {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(it, color = MaterialTheme.colorScheme.error)
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                "Not paired yet. On the PC open Add Device and enter its 6-digit pairing code here via Enter IP Manually, or approve this phone on the PC. This screen moves on automatically once paired.",
+                color = androidx.compose.ui.graphics.Color.White,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            Spacer(modifier = Modifier.height(24.dp))
+            Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) { Text("Retry Connection") }
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("Cancel / Choose Another PC") }
         }
     }
 }
@@ -660,8 +743,10 @@ private fun ConnectedScreen(
 private fun ManualConnectDialog(
     host: String,
     port: String,
+    code: String,
     onHostChange: (String) -> Unit,
     onPortChange: (String) -> Unit,
+    onCodeChange: (String) -> Unit,
     onDismiss: () -> Unit,
     onConnect: () -> Unit,
 ) {
@@ -685,6 +770,8 @@ private fun ManualConnectDialog(
                 OutlinedTextField(value = host, onValueChange = onHostChange, label = { Text("Host") }, singleLine = true, colors = fieldColors)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(value = port, onValueChange = onPortChange, label = { Text("Port") }, singleLine = true, colors = fieldColors)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(value = code, onValueChange = onCodeChange, label = { Text("Pairing code from PC (optional)") }, singleLine = true, colors = fieldColors)
             }
         },
         confirmButton = { TextButton(onClick = onConnect) { Text("Connect") } },
