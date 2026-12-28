@@ -68,8 +68,6 @@ import com.google.mlkit.vision.common.InputImage
 import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
 
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -85,23 +83,6 @@ import com.heliosai.connect.ui.theme.HeliosStateColors
 
 
 
-@Composable
-fun HolographicBackground() {
-    AndroidView(
-        factory = { ctx ->
-            WebView(ctx).apply {
-                settings.javaScriptEnabled = true
-                settings.allowFileAccess = true
-                settings.allowContentAccess = true
-                settings.domStorageEnabled = true
-                webViewClient = WebViewClient()
-                setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                loadUrl("file:///android_asset/web_background/index.html")
-            }
-        },
-        modifier = Modifier.fillMaxSize()
-    )
-}
 
 @Composable
 fun HeliosAiConnectApp(
@@ -170,8 +151,8 @@ fun HeliosAiConnectApp(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Render 3D Background
-        HolographicBackground()
+        // Ribbon waveform centerpiece background
+        WaveformBackground(connectionState)
 
         // UI Overlay
         NavHost(
@@ -651,6 +632,17 @@ private fun ConnectedScreen(
         modifier = Modifier.fillMaxSize().padding(24.dp).background(androidx.compose.ui.graphics.Color.Transparent).verticalScroll(rememberScrollState()),
     ) {
         Text("HELIOS-AI CONNECT", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.secondary)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            when (state) {
+                ConnectionState.CONNECTED -> "I\u2019m here."
+                ConnectionState.CONNECTING, ConnectionState.RECONNECTING -> "Thinking\u2026"
+                ConnectionState.DISCONNECTED -> "I\u2019m here."
+            },
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+            color = androidx.compose.ui.graphics.Color(0xFF5FF2FF),
+        )
         Spacer(Modifier.height(8.dp))
         val (stateLabel, stateColor) = when (state) {
             ConnectionState.CONNECTED -> "Connected" to HeliosStateColors.Executing
