@@ -51,6 +51,10 @@ class PairingStorage(context: Context) {
         prefs.edit().remove("device_credential").apply()
     }
 
+    fun clearGatewayHint() {
+        prefs.edit().remove("last_pairing_offer").apply()
+    }
+
     fun saveGatewayHint(offer: PairingOffer) {
         prefs.edit()
             .putString("last_pairing_offer", offer.toJson().toString())

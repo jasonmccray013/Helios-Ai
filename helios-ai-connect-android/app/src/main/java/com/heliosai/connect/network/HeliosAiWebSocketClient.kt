@@ -48,12 +48,15 @@ class HeliosAiWebSocketClient(
     private var lastConnectUptime = 0L
 
     fun connect(endpoint: GatewayEndpoint, credential: DeviceCredential? = storage.loadCredential(), offer: PairingOffer? = null) {
-        if (socket != null && currentEndpoint == endpoint) {
+        if (socket != null && currentEndpoint == endpoint && authenticated) {
             currentCredential = credential ?: currentCredential
             currentOffer = offer ?: currentOffer
             AgentStateStore.setGateway(endpoint)
             return
         }
+        // Not authenticated yet (e.g. retry, or a pairing code was just
+        // entered): fall through and reconnect so HELLO/PAIR_REQUEST is
+        // actually re-sent instead of silently keeping the old socket.
         authenticated = false
         currentEndpoint = endpoint
         currentCredential = credential
