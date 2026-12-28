@@ -37,6 +37,7 @@ fun ChatScreen(
     onSendMessage: (String) -> Unit
 ) {
     val chatHistory by AgentStateStore.chatHistory.collectAsState()
+    val connectionState by AgentStateStore.connectionState.collectAsState()
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
     var inputText by remember { mutableStateOf("") }
@@ -48,7 +49,7 @@ fun ChatScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        HolographicBackground()
+        WaveformBackground(connectionState)
 
         Column(
             modifier = Modifier

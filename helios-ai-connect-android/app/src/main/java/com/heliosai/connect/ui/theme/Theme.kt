@@ -30,7 +30,7 @@ private val HeliosAiDarkColors = darkColorScheme(
     onError = Color(0xFF2B0705),
 )
 
-/** Agent-state colors, shared by the Compose UI and the web_background orb. */
+/** Agent-state colors, shared by the Compose UI and the waveform centerpiece. */
 object HeliosStateColors {
     val Idle = Color(0xFFD9F6FF)        // bright white-cyan (standby)
     val Listening = Color(0xFF00E5FF)   // electric cyan
